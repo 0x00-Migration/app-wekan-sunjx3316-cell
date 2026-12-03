@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+// The image spans multiple native IPC frames in each direction.
+const png = await readFile(new URL('./fixtures/board-proof.png',import.meta.url));
+const checksum = data => createHash('sha256').update(data).digest('hex');
+function minicard(page, title) { return page.locator('.js-minicard').filter({hasText:title}).first(); }
+async function ensureDownload(page, run) {
+  const tile = page.locator('.attachment-item').filter({hasText:'proof-'+run+'.png'}).first();
+  await tile.waitFor({timeout:45000});
+  const link = await tile.locator('a.js-download').getAttribute('href');
+  const thumbnail = tile.locator('img.attachment-thumbnail').first();
+  await thumbnail.waitFor();
+  await thumbnail.evaluate(img => img.decode());
+  const body = await page.evaluate(async href => {
+    const res = await fetch(href);
+    if (!res.ok) throw new Error('Attachment download returned HTTP ' + res.status);
+    return Array.from(new Uint8Array(await res.arrayBuffer()));
+  },link);
+  assert.equal(checksum(Buffer.from(body)),checksum(png));
+  return checksum(png);
+}
+export async function revisit(page, state, run) {
+  await page.goto(state.boardURL);
+  const card = minicard(page,'Review '+run);
+  await card.waitFor({timeout:45000});
+  const title = await card.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," js-list ")][1]').locator('.list-header-name').innerText();
+  assert.ok(title.includes('Done '+run));
+  await card.click();
+  await page.locator('.js-checklist').filter({hasText:'Verify '+run}).first().waitFor();
+  await page.locator('.comment-text').filter({hasText:'Reviewed '+run}).first().waitFor();
+  for (const name of ['A','B']) await page.locator('.comment-text').filter({hasText:'Commit '+name+' '+run}).first().waitFor();
+  await page.locator('a.js-edit-date.card-date').first().waitFor();
+  await page.locator('.card-details .card-label:not(.add-label):visible').first().waitFor();
+  return ensureDownload(page, run);
+}
+export async function details(page, state, run) {
+  await page.goto(state.boardURL);
+  await minicard(page,'Review '+run).click();
+  const card = page.locator('.card-details:visible').last();
+  await card.locator('.js-add-labels:visible').first().click();
+  const mark = 'Release ' + run;
+  const choice = page.locator('.js-pop-over .js-select-label').filter({hasText:mark});
+  if (!await choice.count()) {
+    await page.locator('.js-pop-over .js-add-label').click();
+    await page.locator('.create-label .js-label-name').fill(mark);
+    await page.locator('.create-label [type=submit]').click();
+    await page.locator('.create-label').waitFor({state:'hidden'});
+    try { await choice.waitFor({timeout:2500}); }
+    catch {
+      if (!await page.locator('.js-pop-over .js-add-label').isVisible()) await card.locator('.js-add-labels:visible').first().click();
+      await choice.waitFor();
+    }
+  }
+  if (!(await choice.getAttribute('class')).includes('active')) await choice.click();
+  await page.keyboard.press('Escape');
+  await card.locator('.js-due-date:visible,a.js-edit-date.card-date:visible').first().click();
+  const pop = page.locator('.js-pop-over:visible').last();
+  const day = pop.locator('.js-calendar-day:visible').nth(15);
+  state.due = await day.getAttribute('data-date');
+  await day.click();
+  await pop.locator('.js-submit-date').click();
+  await card.locator('a.add-checklist:visible,a.add-checklist-top:visible').last().click();
+  const form = card.locator('form.js-add-checklist:visible').last();
+  await form.locator('textarea').fill('Verify '+run);
+  await form.locator('button[type=submit]').click();
+  const check = card.locator('.js-checklist').filter({hasText:'Verify '+run}).first();
+  const item = check.locator('form.js-add-checklist-item:visible').last();
+  if (!await item.isVisible()) await check.locator('a.add-checklist-item:visible').last().click();
+  await item.locator('textarea').fill('Check asset');
+  await item.locator('button[type=submit]').click();
+  const comment = card.locator('form.js-new-comment-form');
+  await comment.locator('textarea').first().fill('Reviewed '+run);
+  await comment.locator('button.js-add-comment').click();
+  await card.locator('.comment-text').filter({hasText:'Reviewed '+run}).first().waitFor({timeout:30000});
+  await card.locator('.js-add-attachment:visible').first().click();
+  await page.locator('.js-attach-file').setInputFiles({name:'proof-'+run+'.png',mimeType:'image/png',buffer:png});
+  state.attachmentSHA256 = await ensureDownload(page, run);
+  state.cardDetails = true;
+  await page.goto(state.boardURL);
+  await minicard(page,'Control '+run).waitFor();
+  await page.locator('.js-open-filter-view:visible').first().click();
+  const label = page.locator('.js-toggle-label-filter:visible').filter({hasText:mark});
+  await label.click();
+  await minicard(page,'Control '+run).waitFor({state:'hidden'});
+  await minicard(page,'Review '+run).waitFor();
+  state.labelFilter = true;
+  await label.click();
+  await minicard(page,'Control '+run).waitFor();
+}
+export async function concurrentComments(a, b, state, run) {
+  async function open(page) {
+    await page.goto(state.boardURL);
+    await minicard(page,'Review '+run).click();
+    return page.locator('.card-details:visible form.js-new-comment-form').last();
+  }
+  const forms = await Promise.all([open(a),open(b)]);
+  await Promise.all(forms.map((form,i) => form.locator('textarea').fill('Commit '+['A','B'][i]+' '+run)));
+  await Promise.all(forms.map(form => form.locator('button.js-add-comment').click()));
+  await Promise.all([a,b].map((page,i) => page.locator('.comment-text')
+    .filter({hasText:'Commit '+['B','A'][i]+' '+run}).first().waitFor({timeout:30000})));
+  state.concurrentComments = true;
+}

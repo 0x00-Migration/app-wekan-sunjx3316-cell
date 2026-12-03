@@ -36,7 +36,7 @@ function isReady(target) {
     req.on('error', () => resolve(false));
   });
 }
-export async function startServices(dataDir, origin) {
+export async function startServices(dataDir, origin, signal) {
   const data = resolve(dataDir);
   for (const folder of ['state', 'sqlite', 'attachments']) await mkdir(join(data, folder), { recursive: true, mode: 0o700 });
   const socketDir = await mkdtemp(join(tmpdir(), 'wekan-'));
@@ -56,12 +56,13 @@ export async function startServices(dataDir, origin) {
       if (child.exitCode !== null || child.signalCode !== null) continue;
       const closed = new Promise(resolve => child.once('close', resolve));
       child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
+      const timer = setTimeout(() => child.kill('SIGKILL'), 1200);
       await closed;
       clearTimeout(timer);
     }
     await rm(socketDir, { recursive: true, force: true });
   })();
+  signal?.addEventListener('abort', stop, {once:true});
   function launch(name, program, args, cwd, env) {
     const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     children.add(child);
@@ -79,12 +80,14 @@ export async function startServices(dataDir, origin) {
   async function wait(check, label) {
     for (let attempt = 0; attempt < 360; attempt++) {
       if (failure) throw failure;
+      if (signal?.aborted || stopping) throw new Error('Startup cancelled');
       if (await check()) return;
       await delay(250);
     }
     throw new Error(label + ' timed out');
   }
   try {
+    if (signal?.aborted) throw new Error('Startup cancelled');
     const dbArgs = ['--handler=sqlite', '--telemetry=disable', '--debug-addr=', '--state-dir=' + join(data, 'state'),
       '--sqlite-url=file:./sqlite/', '--listen-addr=' + (windows ? '127.0.0.1:' + db.port : '')];
     if (!windows) dbArgs.push('--listen-unix=' + db.path);

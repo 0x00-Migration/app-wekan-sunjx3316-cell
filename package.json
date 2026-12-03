@@ -11,7 +11,8 @@
     "check": "acdev check --web-root web"
   },
   "devDependencies": {
-    "@acde/api": "file:./.acde-sdk"
+    "@acde/api": "file:./.acde-sdk",
+    "playwright-core": "1.62.1"
   },
   "packageManager": "bun@1.4.5"
 }

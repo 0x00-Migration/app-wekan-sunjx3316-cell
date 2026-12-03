@@ -114,5 +114,10 @@ export default {
     if (!worker) return;
     generation++;
     await worker.closeStdin().catch(() => {});
+    // The host grants three seconds before it reaps the worker's whole process tree.
+    let timer;
+    try {
+      await Promise.race([worker.exited, new Promise(resolve => { timer = setTimeout(resolve, 2750); })]);
+    } finally { clearTimeout(timer); }
   }
 };

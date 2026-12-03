@@ -6,10 +6,13 @@
       "name": "my-app",
       "devDependencies": {
         "@acde/api": "file:./.acde-sdk",
+        "playwright-core": "1.62.1",
       },
     },
   },
   "packages": {
     "@acde/api": ["@acde/api@file:.acde-sdk", {}],
+
+    "playwright-core": ["playwright-core@1.62.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw=="],
   }
 }

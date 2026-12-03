@@ -27,7 +27,7 @@ jobs:
       - name: Install host runtime libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libpipewire-0.3-0t64 libwayland-client0 libvulkan1 mesa-vulkan-drivers xvfb
+          sudo apt-get install -y libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libpipewire-0.3-0t64 libwayland-client0 libvulkan1 mesa-vulkan-drivers xvfb tesseract-ocr
       - name: Install acdev
         run: |
           curl -fsSL https://dl.0x00.community/agentcomputer/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
@@ -45,4 +45,23 @@ jobs:
           name: package-${{ github.sha }}
           path: wekan-linux-x64.acde.tar.gz
           include-hidden-files: true
+          retention-days: 30
+      - name: Boot the installed package in the native Dopame renderer
+        run: |
+          mkdir -p test-results "$RUNNER_TEMP/wekan-install"
+          tar -xzf wekan-linux-x64.acde.tar.gz -C "$RUNNER_TEMP/wekan-install"
+          export ACDE_HEADLESS=1
+          xvfb-run -a acdev runtime app "$RUNNER_TEMP/wekan-install/.acde" --seconds 115 --shot "$PWD/test-results/linux-host.png" --shot-after 103000 >test-results/native.log 2>&1
+          tesseract test-results/linux-host.png stdout >test-results/native-screen.txt
+          cat test-results/native-screen.txt
+          grep -Ei 'Sign In|Username or email|Register' test-results/native-screen.txt
+      - name: Run two offline two-window scenarios, restart each private database
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: node scripts/rounds.mjs "$RUNNER_TEMP/wekan-install/.acde"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: verification-${{ github.sha }}
+          path: test-results/
           retention-days: 30

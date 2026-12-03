@@ -1,11 +1,11 @@
 import { request } from 'node:http';
-import { once } from 'node:events';
 import { startServices } from './services.mjs';
 import { chunkSize, packet, receiver } from './protocol.mjs';
 
 const pending = new Map();
 const active = new Map();
 let services;
+const lifetime = new AbortController();
 let closing = false;
 let queue = Promise.resolve();
 function send(control, body) {
@@ -18,9 +18,11 @@ function send(control, body) {
 async function close() {
   if (closing) return;
   closing = true;
+  lifetime.abort();
   for (const upstream of pending.values()) upstream.destroy();
   for (const upstream of active.values()) upstream.destroy();
   if (services) await services.stop();
+  else await serviceStartup.catch(() => {});
   process.exit(0);
 }
 process.stdin.on('end', close);
@@ -65,8 +67,9 @@ const receive = receiver((message, payload) => {
   upstream.on('error', error => { pending.delete(id); void send({ id, type: 'error', message: error.message }); });
 });
 process.stdin.on('data', receive);
+const serviceStartup = startServices(process.argv[2], process.argv[3], lifetime.signal);
 try {
-  services = await startServices(process.argv[2], process.argv[3]);
+  services = await serviceStartup;
   await send({ type: 'ready' });
   const error = await services.crashed;
   await send({ type: 'failure', message: error.message });
