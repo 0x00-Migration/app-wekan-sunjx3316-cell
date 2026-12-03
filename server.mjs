@@ -2,7 +2,7 @@ import { chunkSize, packet, receiver } from './workers/protocol.mjs';
 import { startup } from './startup.mjs';
 import { backendHost } from './workers/backend-host.mjs';
 
-const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
+const { info, spawnWorker, onShutdown } = await backendHost(import.meta.url);
 
 const pending = new Map();
 const host = 'http://acde.local';
@@ -188,13 +188,12 @@ const application = {
       headers.delete('content-length');
       headers.delete('etag');
       const isMeteor = html.includes('__meteor_runtime_config__');
-      const handoff = request.headers.get('X-WeKan-Open');
-      const nativeHandoff = handoff === 'native';
-      if (isMeteor && (handoff === '1' || nativeHandoff)) {
+      const handoff = request.headers.get('X-WeKan-Open') === '1';
+      if (isMeteor && handoff) {
         headers.set('X-WeKan-Document', '1');
         headers.set('cache-control', 'no-store');
       }
-      if (isMeteor && (nativeHandoff || (request.headers.has('acde-document') && request.headers.has('acde-window')))) {
+      if (isMeteor && (handoff || (request.headers.has('acde-document') && request.headers.has('acde-window')))) {
         // Dopame limits concurrent page-resource requests. Space document
         // delivery so two windows do not start Meteor's resource burst together.
         const now = Date.now();
@@ -202,9 +201,8 @@ const application = {
         nextNativeDocument = scheduled + 800;
         if (scheduled > now) await new Promise(resolve => setTimeout(resolve, scheduled - now));
       }
-      // The older native loader only executes ES modules from package-local files.
-      const isNative = request.headers.has('acde-window') || nativeHandoff;
-      const tools = legacy && isNative ? '/wekan-tools.mjs' : '/__wekan/tools.mjs';
+      // This URL is a package-local module in Dopame and is served by the worker in browser previews.
+      const tools = '/wekan-tools.mjs';
       const body = isMeteor
         ? html.replace(/<\/head>/i, () => cjkMarkup + '</head>')
           .replace(/<\/body>/i,`<script type="module" src="${tools}"></script></body>`)

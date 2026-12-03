@@ -65,7 +65,7 @@ async function openWeKan() {
   // A full navigation makes the desktop restart the private backend.
   const response = await fetch(location.href, {
     cache: 'no-store', redirect: 'error',
-    headers: { Accept: 'text/html', 'X-WeKan-Open': navigator.userAgent.includes('acde/') ? 'native' : '1' }
+    headers: { Accept: 'text/html', 'X-WeKan-Open': '1' }
   });
   if (!response.ok || response.headers.get('X-WeKan-Document') !== '1') throw new Error('WeKan document unavailable');
   await installDocument(await response.text());

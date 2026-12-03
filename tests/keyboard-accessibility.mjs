@@ -117,7 +117,7 @@ async function state(page) {
   })));
 }
 async function invoke(page,name,args) {
-  return page.evaluate(async ({name,args}) => (await import('/__wekan/tools.mjs')).invoke(name,args),{name,args});
+  return page.evaluate(async ({name,args}) => (await import('/wekan-tools.mjs')).invoke(name,args),{name,args});
 }
 try {
   const owner=await account('keyowner');

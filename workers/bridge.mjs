@@ -79,9 +79,8 @@ const receive = receiver((message, payload) => {
     void sendFont(id, message.method);
     return;
   }
-  // For a server-rendered "/" entry, acdev 2.0.7 does not copy a public asset
-  // merely referenced by returned HTML. Only this named module is served here.
-  if (message.path==='/__wekan/tools.mjs' && ['GET','HEAD'].includes(message.method)) {
+  // Browser previews use the same URL as the packaged module. Keep the old URL for open pages.
+  if (['/wekan-tools.mjs', '/__wekan/tools.mjs'].includes(message.path) && ['GET', 'HEAD'].includes(message.method)) {
     void (async () => {
       await send({id,type:'headers',status:200,headers:[['Content-Type','text/javascript; charset=utf-8'],['Cache-Control','no-cache']]});
       if (message.method==='GET') {

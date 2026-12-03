@@ -14,7 +14,7 @@ const files = new Map([
   [board, ['text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Original board</title><link rel="stylesheet" href="/board.css"></head><body><main id="original-board">Original sign-in</main><script>window.__meteor_runtime_config__ = {app: "original"};</script><script src="/meteor-client.js"></script></body></html>']],
   ['/board.css', ['text/css', '#original-board { color: rgb(1, 2, 3); }']],
   ['/meteor-client.js', ['text/javascript', 'window.addEventListener("load", () => { document.getElementById("original-board").dataset.app = window.__meteor_runtime_config__.app; });']],
-  ['/__wekan/tools.mjs', ['text/javascript', 'document.getElementById("original-board").dataset.actions = "registered";']]
+  ['/wekan-tools.mjs', ['text/javascript', 'document.getElementById("original-board").dataset.actions = "registered";']]
 ]);
 
 globalThis.__wekanDocumentTestHost = {
