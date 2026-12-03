@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -64,10 +64,14 @@ async function stop(proc) {
     assert.equal(result.code,0);
   } finally { clearTimeout(timer); }
 }
-async function acceptance(app, round, mode) {
-  const proc=startProcess(['scripts/acceptance.mjs'],{WEKAN_PREVIEW_PORT:app.port,WEKAN_ROUND:round,WEKAN_TEST_MODE:mode,WEKAN_RESULTS:results},{stdio:'inherit'});
+async function acceptance(app, round, mode, firstRound) {
+  console.log('Browser preflight: '+round+' '+mode);
+  const proc=startProcess(['scripts/acceptance.mjs'],{
+    WEKAN_PREVIEW_PORT:app.port,WEKAN_ROUND:round,WEKAN_FIRST_ROUND:firstRound,
+    WEKAN_TEST_MODE:mode,WEKAN_RESULTS:results
+  },{stdio:'inherit'});
   const result=await proc.finished;
-  if(result.code!==0)throw new Error('Browser acceptance failed ('+mode+')');
+  assert.equal(result.code,0,'Browser preflight failed during '+round+' '+mode+' (signal: '+result.signal+')');
 }
 async function keyboard(app) {
   const proc = startProcess(['tests/keyboard-accessibility.mjs'], {
@@ -83,44 +87,73 @@ async function verifyOfflineFont(app) {
   assert.equal(hash, '85701ab9b1e251ee16f4df00b13f22eac311d72b7dab427a7d975fe7f5064702');
   console.log('The installed package served the original font with its verified SHA-256.');
 }
-for(let index=1;index<=2;index++) {
-  const data=join(directory,'round-'+index);
-  const run=Date.now()+'r'+index;
-  let app;
+async function verifyReport(round) {
+  const report = JSON.parse(await readFile(join(results,'round-'+round+'.json'),'utf8'));
+  for (const check of ['passwordLogin','liveCreate','liveDrag','reload','cardDetails','labelFilter','concurrentComments','afterRestart']) {
+    assert.equal(report[check],true,round+' '+check);
+  }
+  assert.ok(report.boardTheme);
+  assert.equal(report.boardThemeAfterRestart,report.boardTheme);
+  return report;
+}
+
+const stamp = Date.now();
+const firstRound = stamp+'r1', secondRound = stamp+'r2';
+const data = join(directory,'data');
+let app;
+async function closeApp() {
+  const active = app;
+  app = undefined;
+  await stop(active);
+}
+try {
+  app = await start(data);
+  await acceptance(app,firstRound,'create');
+  await closeApp();
+
+  app = await start(data);
+  await acceptance(app,firstRound,'reopen');
+  const first = await verifyReport(firstRound);
+  assert.equal(first.registration,true);
+  await acceptance(app,secondRound,'repeat',firstRound);
+  await closeApp();
+
+  app = await start(data);
+  await acceptance(app,secondRound,'reopen',firstRound);
+  const second = await verifyReport(secondRound);
+  assert.equal(second.repeatRegistration,true);
+  assert.equal(second.account,first.account);
+  assert.equal(second.boardURL,first.boardURL);
+  assert.notEqual(second.createdBoardURL,first.createdBoardURL);
+  assert.equal(second.firstPassRetainedBeforeRepeat,true);
+  assert.equal(second.firstPassRetainedAfterRestart,true);
+  console.log('Both passes used the original account and board, with the saved cards and board theme read after clean shutdowns.');
+  await closeApp();
+
+  // Restore only user data into an empty directory. The package rebuilds its own cache.
+  const restored = await mkdtemp(join(directory,'restored-'));
+  for (const folder of ['sqlite','state','attachments']) {
+    await cp(join(data,folder),join(restored,folder),{recursive:true});
+  }
+  app = await start(restored);
+  let recoveredDatabase = false;
+  if (process.platform === 'linux') {
+    await recover(app);
+    recoveredDatabase = true;
+    console.log('Recovered from the private database stopping, using the restored app data.');
+  }
+  await acceptance(app,secondRound,'restore',firstRound);
+  const restoredReport = await verifyReport(secondRound);
+  assert.equal(restoredReport.coldBackupRestoredBothPasses,true);
+  restoredReport.recoveredDatabase = recoveredDatabase;
+  await writeFile(join(results,'round-'+secondRound+'.json'),JSON.stringify(restoredReport,null,2)+'\n');
+  console.log('Cold backup restored both passes from only their account data, board state and attachment bytes.');
+  await verifyOfflineFont(app);
+  await keyboard(app);
+} finally {
   try {
-    app=await start(data);
-    await acceptance(app,run,'create');
-    await stop(app);
-    app=undefined;
-    let reopenDirectory = data;
-    if (index === 2) {
-      // Copy only the three user-data directories after a clean shutdown.
-      // The installed package reconstructs its runtime cache at the new location.
-      reopenDirectory = await mkdtemp(join(directory,'restored-'));
-      for (const folder of ['sqlite','state','attachments'])
-        await cp(join(data,folder),join(reopenDirectory,folder),{recursive:true});
-    }
-    app=await start(reopenDirectory);
-    let recoveredDatabase = false;
-    if (index===2 && process.platform==='linux') {
-      await recover(app);
-      recoveredDatabase = true;
-      console.log('Recovered from the private database stopping, using the same app data.');
-    }
-    await acceptance(app,run,'reopen');
-    const reportPath = join(results,'round-'+run+'.json');
-    const report = JSON.parse(await readFile(reportPath,'utf8'));
-    assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart && report.passwordLogin,true);
-    assert.ok(report.boardTheme);
-    assert.equal(report.boardThemeAfterRestart, report.boardTheme);
-    report.reopenMode = index === 2 ? 'cold-backup-in-new-directory' : 'original-directory';
-    report.recoveredDatabase = recoveredDatabase;
-    await writeFile(reportPath,JSON.stringify(report,null,2)+'\n');
-    if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board theme and attachment bytes.');
-    console.log('Round '+index+' passed, including password login, board theme and file bytes after service restart.');
-    if (index === 2) {
-      await verifyOfflineFont(app);
-      await keyboard(app);
-    }
-  } finally { await stop(app); }
+    await closeApp();
+  } finally {
+    await rm(directory,{recursive:true,force:true,maxRetries:3});
+  }
 }

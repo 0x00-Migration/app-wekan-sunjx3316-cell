@@ -7,70 +7,70 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright-core');
 const origin = process.env.WEKAN_TEST_URL || 'http://acde.local';
 const run = process.env.WEKAN_ROUND || String(Date.now());
-const username = 'board' + run;
-const password = 'Wk!' + run + 'Testing29';
+const firstRun = process.env.WEKAN_FIRST_ROUND;
+const username = 'board' + (firstRun || run);
+const password = 'Wk!' + (firstRun || run) + 'Testing29';
 const output = process.env.WEKAN_RESULTS || 'test-results';
 const boardTheme = 'wisteria';
+const mode = process.env.WEKAN_TEST_MODE || 'create';
+assert.ok(['create','details','repeat','reopen','restore'].includes(mode), 'Unknown browser acceptance mode: ' + mode);
+assert.ok(firstRun || !['repeat','restore'].includes(mode), mode + ' requires WEKAN_FIRST_ROUND');
 await mkdir(output, {recursive:true});
+const report = output + '/round-' + run + '.json';
+const firstPass = firstRun && JSON.parse(await readFile(output + '/round-' + firstRun + '.json','utf8'));
+const results = ['create','repeat'].includes(mode) ? {account:username} : JSON.parse(await readFile(report,'utf8'));
 const browser = await chromium.launch({
   executablePath:process.env.CHROME_BIN || undefined, headless:true,
   args: ['--no-proxy-server','--disable-gpu', ...(process.env.WEKAN_PREVIEW_PORT ? ['--host-resolver-rules=MAP acde.local 127.0.0.1:' + process.env.WEKAN_PREVIEW_PORT] : [])]
 });
-const context = await browser.newContext({ viewport:{width:1440,height:960},locale:'en-US' });
-await context.route('**/*', route => {
-  const target = new URL(route.request().url());
-  if (target.protocol === 'http:' || target.protocol === 'https:') {
-    if (target.origin !== origin) return route.abort();
-  }
-  return route.continue();
-});
-const a = await context.newPage();
-a.setDefaultTimeout(16000);
-const mode = process.env.WEKAN_TEST_MODE || 'create';
-const report = output + '/round-' + run + '.json';
-const results = mode === 'create' ? {} : JSON.parse(await readFile(report,'utf8'));
-async function snapshot() {
-  console.log((await a.locator('body').innerText()).slice(0,850));
-  console.log(await a.locator('input:visible,button:visible,textarea:visible').evaluateAll(nodes => nodes.slice(0,16).map(x => [x.id,x.name,x.className,x.textContent.trim().slice(0,45),x.placeholder])));
+const runtimeIssues = [];
+async function openContext() {
+  const session = await browser.newContext({ viewport:{width:1440,height:960},locale:'en-US' });
+  await session.route('**/*', route => {
+    const target = new URL(route.request().url());
+    if (['http:', 'https:'].includes(target.protocol) && target.origin !== origin) return route.abort();
+    return route.continue();
+  });
+  session.on('page', page => {
+    page.setDefaultTimeout(16000);
+    page.on('pageerror', error => runtimeIssues.push({url:page.url(),error:String(error)}));
+    page.on('crash', () => runtimeIssues.push({url:page.url(),error:'Page crashed'}));
+  });
+  return session;
 }
-try {
-  await a.goto(origin);
-  await a.locator('#at-signUp').waitFor({timeout:150000});
-  if (mode !== 'create') {
-    await a.locator('#at-field-username_and_email').fill(username);
-    await a.locator('#at-field-password').fill(password);
-    await a.locator('#at-btn').click();
-    await a.locator('.js-add-board:visible').first().waitFor({timeout:45000});
-    results.passwordLogin = true;
-    if (mode === 'details') await details(a, results, run);
-    else {
-      assert.equal(await revisit(a, results, run),results.attachmentSHA256);
-      const savedLabel = a.locator('.js-minicard',{hasText:'Tool check '+run})
-        .locator('.minicard-labels [title='+JSON.stringify('Release '+run)+']');
-      await savedLabel.waitFor();
-      await a.locator('.board-wrapper.board-color-'+boardTheme).waitFor();
-      results.boardThemeAfterRestart = boardTheme;
-      results.afterRestart = true;
-    }
-  } else {
-  await a.locator('#at-signUp').click();
-  await a.locator('#at-field-username').fill(username);
-  if (await a.locator('#at-field-email').isVisible()) await a.locator('#at-field-email').fill(username + '@example.invalid');
-  await a.locator('#at-field-password').fill(password);
-  const confirm=a.locator('#at-field-password_again');
-  if (await confirm.isVisible()) await confirm.fill(password);
-  await a.locator('#at-btn').click();
-  await a.locator('.js-add-board:visible').first().waitFor({timeout:45000});
-  results.registration = true;
+const context = await openContext();
+const a = await context.newPage();
+const savedTheme = page => page.locator('.board-wrapper.board-color-' + boardTheme);
+let step = 'open the sign-in form';
+async function register(page, name, secret) {
+  await page.locator('#at-signUp').click();
+  await page.locator('#at-field-username').fill(name);
+  const email = page.locator('#at-field-email');
+  if (await email.isVisible()) await email.fill(name + '@example.invalid');
+  await page.locator('#at-field-password').fill(secret);
+  const confirm = page.locator('#at-field-password_again');
+  if (await confirm.isVisible()) await confirm.fill(secret);
+  await page.locator('#at-btn').click();
+  await page.locator('.js-add-board:visible').first().waitFor({timeout:45000});
+}
+async function createBoard() {
   const addBoard = a.locator('.js-add-board:visible').first().getByRole('button');
   await addBoard.focus();
   await addBoard.press('Space');
-  const boardTitle = 'Offline ' + run;
-  await a.locator('.js-new-board-title').fill(boardTitle);
+  await a.locator('.js-new-board-title').fill('Offline ' + run);
   await a.locator('form:has(.js-new-board-title) [type=submit]').click();
   await a.locator('.board-canvas').waitFor({timeout:45000});
-  const boardURL = a.url();
-  results.boardURL = boardURL;
+  return a.url();
+}
+async function verifySaved(state, id) {
+  assert.equal(await revisit(a, state, id),state.attachmentSHA256);
+  const savedLabel = a.locator('.js-minicard',{hasText:'Tool check '+id})
+    .locator('.minicard-labels [title='+JSON.stringify('Release '+id)+']');
+  await savedLabel.waitFor();
+  await savedTheme(a).waitFor();
+}
+async function exerciseBoard(boardURL) {
+  step = 'create lists and a comparison card';
   async function addList(name) {
     const dialog = a.locator('.js-add-list-inline:visible');
     if (!await dialog.count()) {
@@ -94,6 +94,7 @@ try {
     await a.keyboard.press('Escape');
   }
   await addCard(done,'Control ' + run);
+  step = 'create a card and drag it across lists in two windows';
   const b = await context.newPage();
   await b.goto(boardURL);
   await list(b,done).locator('.js-minicard',{hasText:'Control ' + run}).waitFor({timeout:45000});
@@ -128,27 +129,106 @@ try {
   await list(a,done).locator('.js-minicard',{hasText:subject}).waitFor({timeout:45000});
   results.reload = true;
   await a.screenshot({path:output+'/board-'+run+'.png'});
+  step = 'set card details, upload an attachment and cycle the label filter';
   await details(a, results, run);
+  step = 'check the board action handlers';
   await checkBoardTools(a,b,results,run);
+  step = 'check the saved board theme';
   await a.goto(boardURL);
-  const savedTheme = page => page.locator('.board-wrapper.board-color-'+boardTheme);
   await a.locator('.board-wrapper').waitFor();
-  assert.equal(await savedTheme(a).count(),0,'A fresh board must have a different theme');
-  await a.locator('.js-toggle-page-sidebar:visible').click();
-  await a.locator('.js-open-board-menu:visible').click();
-  await a.locator('.js-change-board-color:visible').click();
-  await a.locator('.js-select-theme[data-color='+JSON.stringify(boardTheme)+']:visible').click();
+  if (mode === 'create') {
+    assert.equal(await savedTheme(a).count(),0,'A fresh board must have a different theme');
+    await a.locator('.js-toggle-page-sidebar:visible').click();
+    await a.locator('.js-open-board-menu:visible').click();
+    await a.locator('.js-change-board-color:visible').click();
+    await a.locator('.js-select-theme[data-color='+JSON.stringify(boardTheme)+']:visible').click();
+  }
   await savedTheme(a).waitFor();
   await savedTheme(b).waitFor({timeout:30000});
   results.boardTheme = boardTheme;
+  step = 'post comments concurrently in both windows';
   await concurrentComments(a,b,results,run);
+}
+
+try {
+  if (mode === 'repeat') {
+    step = 'repeat registration in a separate browser session';
+    const signup = await openContext();
+    const page = await signup.newPage();
+    await page.goto(origin);
+    await page.locator('#at-signUp').waitFor({timeout:150000});
+    const name = 'board' + run;
+    assert.notEqual(name,username);
+    await register(page, name, 'Wk!' + run + 'Testing29');
+    await signup.close();
+    results.repeatRegistration = true;
   }
+  step = 'open the sign-in form';
+  await a.goto(origin);
+  await a.locator('#at-signUp').waitFor({timeout:150000});
+  if (mode === 'create') {
+    step = 'register the original account';
+    await register(a, username, password);
+    results.registration = true;
+  } else {
+    step = 'log in with the original account password';
+    await a.locator('#at-field-username_and_email').fill(username);
+    await a.locator('#at-field-password').fill(password);
+    await a.locator('#at-btn').click();
+    await a.locator('.js-add-board:visible').first().waitFor({timeout:45000});
+    results.passwordLogin = true;
+  }
+  if (mode === 'create' || mode === 'repeat') {
+    step = 'create a named board';
+    results.createdBoardURL = await createBoard();
+    results.boardURL = results.createdBoardURL;
+    if (firstPass) {
+      step = 'open the first pass board and verify its retained data and theme';
+      assert.equal(firstPass.account,username);
+      assert.notEqual(results.createdBoardURL,firstPass.boardURL);
+      await verifySaved(firstPass,firstRun);
+      results.firstPassRetainedBeforeRepeat = true;
+      results.boardURL = firstPass.boardURL;
+      await a.goto(results.boardURL);
+    }
+    await exerciseBoard(results.boardURL);
+  } else if (mode === 'details') {
+    await details(a, results, run);
+  } else {
+    step = 'read back the created board, moved card, details, attachment and theme';
+    if (firstPass) {
+      assert.equal(results.boardURL,firstPass.boardURL);
+      await a.goto(results.createdBoardURL);
+      await a.locator('.board-canvas').waitFor({timeout:45000});
+      await verifySaved(firstPass,firstRun);
+    }
+    await verifySaved(results,run);
+    if (mode === 'reopen') {
+      results.boardThemeAfterRestart = boardTheme;
+      results.afterRestart = true;
+      if (firstPass) results.firstPassRetainedAfterRestart = true;
+    } else {
+      results.coldBackupRestoredBothPasses = true;
+    }
+  }
+  assert.deepEqual(runtimeIssues,[],'Unhandled renderer errors or crashes during ' + mode);
   console.log(JSON.stringify(results));
 } catch (e) {
-  await snapshot();
-  await a.screenshot({path:output+'/failure-'+run+'.png'});
+  results.failure = {mode,step,error:String(e),runtimeIssues};
+  console.error('Browser acceptance failed during ' + mode + ': ' + step);
+  const pages = browser.contexts().flatMap(session => session.pages());
+  await Promise.allSettled(pages.map(async (page, index) => {
+    const filename = output+'/failure-'+run+'-'+mode+'-window-'+(index+1);
+    await Promise.allSettled([
+      page.screenshot({path:filename+'.png',timeout:5000}),
+      page.locator('body').innerText({timeout:5000}).then(body => writeFile(filename+'.txt',body.slice(0,3000)))
+    ]);
+  }));
   throw e;
 } finally {
-  await writeFile(report,JSON.stringify(results,null,2));
-  await browser.close();
+  try {
+    await writeFile(report,JSON.stringify(results,null,2)+'\n');
+  } finally {
+    await browser.close();
+  }
 }

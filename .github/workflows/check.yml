@@ -57,10 +57,11 @@ jobs:
           tesseract test-results/linux-host.png stdout >test-results/native-screen.txt
           cat test-results/native-screen.txt
           grep -Ei 'Sign In|Username or email|Register' test-results/native-screen.txt
-      - name: Run offline scenarios, verify restart and restore a cold backup
+      - name: Run both offline passes on the original board, then verify cold restore
         env:
           CHROME_BIN: /usr/bin/google-chrome
-        run: node scripts/rounds.mjs "$RUNNER_TEMP/wekan-install/.acde"
+        shell: bash
+        run: node scripts/rounds.mjs "$RUNNER_TEMP/wekan-install/.acde" 2>&1 | tee test-results/browser-preflight.log
       - name: Register, reopen a named board and sync a card across two native windows
         env:
           WEKAN_NATIVE_SECONDS: 185
