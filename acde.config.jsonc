@@ -6,12 +6,13 @@
   "icon": "dopame-cards",
   "entry": "/",
   "multiple": true,
+  "requests": ["open-board"],
   "size": [
     1280,
     800
   ],
   "heapMb": 512,
-  "capabilities": {},
+  "capabilities": { "open": ["wekan"] },
   "optional": [],
   "services": [],
   "actions": [

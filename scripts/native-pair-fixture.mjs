@@ -58,8 +58,7 @@ export async function configureNativePair(pkg, backend, testEntry) {
     '<!doctype html><meta charset="utf-8"><title>WeKan collaboration test</title><script type="module">',
     'import {open} from "acde:open"',
     'const first = await open(' + appId + ')',
-    'const second = await open(' + appId + ', null, {newWindow:true})',
-    'console.log("WK_PAIR_WINDOWS " + JSON.stringify([first.window, second.window]))',
+    'console.log("WK_PAIR_FIRST_WINDOW " + first.window)',
     '</script>'
   ].join('\n')
   await writeFile(path.join(pkg, dir, 'index.html'), desktop)
@@ -68,15 +67,17 @@ export async function configureNativePair(pkg, backend, testEntry) {
 }
 
 export function verifyNativePair(markers) {
-  const windows = markers.find(line => line.startsWith('WK_PAIR_WINDOWS '))
-  assert.ok(windows, 'The desktop reported its window IDs')
-  const ids = JSON.parse(windows.slice('WK_PAIR_WINDOWS '.length)).map(String)
-  assert.equal(ids.length, 2)
-  assert.notEqual(ids[0], ids[1], 'Expected two distinct native windows')
+  const first = markers.find(line => line.startsWith('WK_PAIR_FIRST_WINDOW '))
+  assert.ok(first, 'The desktop launched the first window')
   assert.ok(!markers.some(line => line.startsWith('WK_PAIR_FAIL')), 'A native window reported a failed step')
   const results = markers.map(line => /^WK_PAIR_CARD (\d+) (writer|reader) (.+)$/.exec(line)).filter(Boolean)
   assert.equal(results.length, 2, 'Both native windows must observe the card')
-  assert.deepEqual(results.map(match => match[1]).sort(), ids.sort())
+  const ids = results.map(match => match[1]).sort()
+  assert.notEqual(ids[0], ids[1], 'The board toolbar opened a distinct second window')
+  assert.equal(results.find(match => match[2] === 'writer')[1], first.slice('WK_PAIR_FIRST_WINDOW '.length))
+  const boardPaths = markers.map(line => /^WK_PAIR_BOARD_PATH (\d+) (.+)$/.exec(line)).filter(Boolean)
+  assert.deepEqual(boardPaths.map(match => match[1]).sort(), ids)
+  assert.equal(boardPaths[0][2], boardPaths[1][2], 'Both native windows opened the exact same board path')
   assert.deepEqual(results.map(match => match[2]).sort(), ['reader','writer'])
   assert.equal(results[0][3], results[1][3], 'Both windows must render the same card title')
   const fonts = markers.map(line => /^WK_PAIR_FONT (\d+) (writer|reader)$/.exec(line)).filter(Boolean)

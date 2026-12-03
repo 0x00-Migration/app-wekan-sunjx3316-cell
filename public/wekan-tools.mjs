@@ -37,9 +37,11 @@ function nameElements(root) {
     if (filename) link.setAttribute('aria-label',(link.title || local('Download','下载'))+' '+filename);
   }
 }
+let placeBoardWindowButton;
 nameElements(document.documentElement);
 new MutationObserver(records => {
   for (const record of records) for (const node of record.addedNodes) nameElements(node);
+  placeBoardWindowButton?.();
 }).observe(document.documentElement,{childList:true,subtree:true});
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.repeat || !['Enter',' '].includes(event.key)) return;
@@ -49,6 +51,54 @@ document.addEventListener('keydown', event => {
     target.click();
   }
 });
+
+const openBoardRequest = 'open-board';
+const isBoardURL = url => url.origin === 'http://acde.local' && /^\/b\/[^/]+\/[^/]+(?:\/|$)/.test(url.pathname);
+
+function followBoardRequest(request) {
+  if (request.kind !== openBoardRequest || typeof request.path !== 'string' || !request.path.startsWith('/b/')) return;
+  const target = new URL(request.path, location.origin);
+  const path = target.pathname + target.search;
+  if (!isBoardURL(target) || path !== request.path || path === location.pathname + location.search) return;
+  const router = globalThis.Package?.['ostrio:flow-router-extra']?.FlowRouter;
+  if (router) router.go(path);
+  else location.assign(path);
+}
+
+function addBoardWindowButton(open) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'board-header-btn wekan-open-board-window';
+  button.title = local('Open board in a new window', '在新窗口打开看板');
+  button.setAttribute('aria-label', button.title);
+  const icon = document.createElement('i');
+  icon.className = 'fa fa-external-link';
+  icon.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  label.className = 'board-header-btn-label';
+  label.textContent = local('New window', '新窗口');
+  button.append(icon, label);
+  button.onclick = async () => {
+    const url = new URL(location.href);
+    if (!isBoardURL(url)) return;
+    const path = url.pathname + url.search;
+    button.disabled = true;
+    try {
+      // Some desktop hosts use the entry URL, then deliver the requested board.
+      await open('wekan', { kind: openBoardRequest, path }, { newWindow: true, path });
+    } catch (error) {
+      console.error('WeKan could not open the board window:', error);
+      window.alert(local('Could not open the board in a new window.', '无法在新窗口打开看板。'));
+    } finally {
+      button.disabled = false;
+    }
+  };
+  placeBoardWindowButton = () => {
+    const toolbar = document.querySelector('.board-header-controls');
+    if (toolbar && button.parentNode !== toolbar) toolbar.appendChild(button);
+  };
+  placeBoardWindowButton();
+}
 
 function reject(code,message) { const error = new Error(message); error.code = code; throw error; }
 function one(items,kind) {
@@ -194,4 +244,11 @@ try {
   document.documentElement.dataset.wekanActions = 'registered';
 } catch {
   // Standard browser previews have no Dopame action registry.
+}
+
+const opener = await import('acde:open').catch(() => null);
+if (opener) {
+  const { window: host } = await import('acde:window');
+  host.on('request', followBoardRequest);
+  addBoardWindowButton(opener.open);
 }

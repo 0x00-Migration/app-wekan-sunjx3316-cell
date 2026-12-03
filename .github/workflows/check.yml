@@ -33,6 +33,9 @@ jobs:
       - run: node scripts/verify-startup-document.mjs
         env:
           CHROME_BIN: /usr/bin/google-chrome
+      - run: node scripts/verify-native-board-window.mjs
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
       - run: node scripts/prepare.mjs
       - run: workers/release/bun --no-install scripts/verify-install.mjs
       - run: workers/release/bun --no-install scripts/verify-startup-cancel.mjs

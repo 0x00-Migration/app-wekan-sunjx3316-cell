@@ -22,12 +22,23 @@ function fill(field, text) {
 const phase = name => fetch('/__review/pair?window=' + host.id + '&phase=' + name).then(res=>res.json())
 try {
   const control = await phase('start')
-  const board = localStorage.getItem('wekan-form-check-board')
-  if (!board) throw new Error('Missing board from the registration test')
-  const tile = await wait(() => visible('a.js-open-board, a.js-open-board-row')
-    .find(el=>el.innerText.includes(board)))
-  tile.click()
+  if (control.role === 'writer') {
+    const board = localStorage.getItem('wekan-form-check-board')
+    if (!board) throw new Error('Missing board from the registration test')
+    const tile = await wait(() => visible('a.js-open-board, a.js-open-board-row')
+      .find(el => el.innerText.includes(board)))
+    tile.click()
+    await wait(() => visible('.board-canvas')[0])
+    localStorage.setItem('wekan-form-check-board-path', location.pathname + location.search)
+    step = 'open the original board with the native toolbar control'
+    const openBoard = await wait(() => visible('button.wekan-open-board-window')[0])
+    openBoard.click()
+  }
+  step = 'confirm both native windows opened at the original board path'
+  const boardPath = localStorage.getItem('wekan-form-check-board-path')
+  if (!boardPath || boardPath !== location.pathname + location.search) throw new Error('Wrong board route')
   await wait(() => visible('.board-canvas')[0])
+  console.log('WK_PAIR_BOARD_PATH ' + host.id + ' ' + boardPath)
   step = 'wait for both native windows on the board'
   await wait(async () => (await phase('ready')).both)
   console.log('WK_PAIR ' + host.id + ' on saved board (' + control.role + ')')
