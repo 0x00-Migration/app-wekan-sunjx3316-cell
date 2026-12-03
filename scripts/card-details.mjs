@@ -100,10 +100,17 @@ export async function concurrentComments(a, b, state, run) {
     await minicard(page,'Review '+run).locator('.minicard-title-text').first().click();
     return page.locator('.card-details:visible form.js-new-comment-form').last();
   }
+  const comments = ['Commit A ' + run, 'Commit B ' + run];
   const forms = await Promise.all([open(a),open(b)]);
-  await Promise.all(forms.map((form,i) => form.locator('textarea').fill('Commit '+['A','B'][i]+' '+run)));
-  await Promise.all(forms.map(form => form.locator('button.js-add-comment').click()));
-  await Promise.all([a,b].map((page,i) => page.locator('.comment-text')
-    .filter({hasText:'Commit '+['B','A'][i]+' '+run}).first().waitFor({timeout:30000})));
+  // WeKan shares drafts by account and card across windows. Fill and submit
+  // in one browser task so the other window's draft cannot replace this text.
+  await Promise.all(forms.map((form, index) => form.evaluate((element, text) => {
+    const input = element.querySelector('textarea');
+    input.value = text;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    element.requestSubmit(element.querySelector('button.js-add-comment'));
+  }, comments[index])));
+  await Promise.all([a,b].flatMap(page => comments.map(text => page.locator('.comment-text')
+    .getByText(text, {exact:true}).waitFor({timeout:30000}))));
   state.concurrentComments = true;
 }
