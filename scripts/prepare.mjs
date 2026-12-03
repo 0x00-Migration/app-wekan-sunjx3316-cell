@@ -21,7 +21,7 @@ const assets = [
   ['https://github.com/wekan/FerretDB/releases/download/v1.117.0/' + database,
     windows ? '198c3b43f5f215c8f472cb86f166196d2d508d6e0659aafb835f9e5c796b5d0f' : '2575e7eccdb82fb194cc71f0f273f5c6c01fac84dbf4897432a326f1b90b4461']
 ];
-const runtime = join(root, 'runtime');
+const runtime = join(root, 'workers', 'runtime');
 const stamp = JSON.stringify({platform, commit, assets}, null, 2);
 const current = await readFile(join(runtime, 'upstream.json'), 'utf8').catch(() => null);
 if (current === stamp) {

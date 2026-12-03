@@ -13,12 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ACDEV_VERSION: 0.1.3
+  ACDEV_VERSION: 2.0.7
 
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,15 +26,19 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: Install acdev
         run: |
-          curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+          curl -fsSL https://dl.0x00.community/agentcomputer/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
           echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
       - run: acdev --version
       - run: bun install --frozen-lockfile
+      - run: node scripts/prepare.mjs
       - run: acdev check --platform linux
       - run: acdev build
+      - run: acdev check .acde
+      - name: Archive the installable package with executable permissions
+        run: tar -czf wekan-linux-x64.acde.tar.gz .acde
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}
-          path: .acde/
+          path: wekan-linux-x64.acde.tar.gz
           include-hidden-files: true
           retention-days: 30

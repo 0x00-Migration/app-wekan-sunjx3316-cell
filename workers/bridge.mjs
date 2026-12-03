@@ -1,0 +1,76 @@
+import { request } from 'node:http';
+import { once } from 'node:events';
+import { startServices } from './services.mjs';
+import { chunkSize, packet, receiver } from './protocol.mjs';
+
+const pending = new Map();
+const active = new Map();
+let services;
+let closing = false;
+let queue = Promise.resolve();
+function send(control, body) {
+  const data = packet(control, body);
+  queue = queue.then(() => new Promise((resolve, reject) => {
+    process.stdout.write(data, err => err ? reject(err) : resolve());
+  }));
+  return queue;
+}
+async function close() {
+  if (closing) return;
+  closing = true;
+  for (const upstream of pending.values()) upstream.destroy();
+  for (const upstream of active.values()) upstream.destroy();
+  if (services) await services.stop();
+  process.exit(0);
+}
+process.stdin.on('end', close);
+process.on('SIGTERM', close);
+process.on('SIGINT', close);
+process.on('uncaughtException', async error => { console.error(error.message); await close(); });
+const receive = receiver((message, payload) => {
+  const { id, type } = message;
+  if (type === 'cancel') {
+    pending.get(id)?.destroy();
+    active.get(id)?.destroy();
+    return;
+  }
+  if (type === 'body') { pending.get(id)?.write(payload); return; }
+  if (type === 'end') { pending.get(id)?.end(); return; }
+  if (type !== 'request' || !services || !message.path.startsWith('/')) return;
+  const headers = Object.fromEntries(message.headers);
+  delete headers.connection;
+  delete headers['transfer-encoding'];
+  delete headers['accept-encoding'];
+  const upstream = request({ ...services.target, method: message.method, path: message.path, headers }, async res => {
+    pending.delete(id);
+    active.set(id, res);
+    try {
+      const entries = [];
+      for (let i = 0; i < res.rawHeaders.length; i += 2) {
+        if (!['connection', 'transfer-encoding', 'keep-alive'].includes(res.rawHeaders[i].toLowerCase()))
+          entries.push([res.rawHeaders[i], res.rawHeaders[i + 1]]);
+      }
+      await send({ id, type: 'headers', status: res.statusCode, headers: entries });
+      for await (const part of res) {
+        for (let i = 0; i < part.length; i += chunkSize) await send({ id, type: 'body' }, part.subarray(i, i + chunkSize));
+      }
+      await send({ id, type: 'end' });
+    } catch (error) {
+      await send({ id, type: 'error', message: error.message });
+    } finally {
+      active.delete(id);
+    }
+  });
+  pending.set(id, upstream);
+  upstream.on('error', error => { pending.delete(id); void send({ id, type: 'error', message: error.message }); });
+});
+process.stdin.on('data', receive);
+try {
+  services = await startServices(process.argv[2], process.argv[3]);
+  await send({ type: 'ready' });
+  const error = await services.crashed;
+  await send({ type: 'failure', message: error.message });
+} catch (error) {
+  await send({ type: 'failure', message: error.message });
+}
+await close();

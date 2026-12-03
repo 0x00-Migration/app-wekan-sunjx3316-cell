@@ -1,14 +1,17 @@
 {
-  "name": "my-app",
+  "name": "wekan",
   "private": true,
+  "version": "13.37.0",
   "type": "module",
+  "license": "MIT",
   "scripts": {
+    "prepare:runtime": "node scripts/prepare.mjs",
     "dev": "acdev dev",
-    "build": "acdev build",
+    "build": "node scripts/prepare.mjs && acdev build",
     "check": "acdev check"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz"
+    "@acde/api": "https://dl.0x00.community/agentcomputer/acdev/2.0.7/acde-api-2.0.7.tar.gz"
   },
   "packageManager": "bun@1.4.5"
 }
