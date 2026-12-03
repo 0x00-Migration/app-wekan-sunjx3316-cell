@@ -126,6 +126,7 @@ async function forward(request, url) {
     const headers = new Headers(request.headers);
     headers.delete('acde-window');
     headers.delete('acde-document');
+    headers.delete('X-WeKan-Open');
     await send({ type: 'request', id, method: request.method, path: url.pathname + url.search, headers: [...headers] }, undefined, isActive);
     if (!isActive()) return;
     if (request.body) {
@@ -187,7 +188,13 @@ const application = {
       headers.delete('content-length');
       headers.delete('etag');
       const isMeteor = html.includes('__meteor_runtime_config__');
-      if (isMeteor && request.headers.has('acde-document') && request.headers.has('acde-window')) {
+      const handoff = request.headers.get('X-WeKan-Open');
+      const nativeHandoff = handoff === 'native';
+      if (isMeteor && (handoff === '1' || nativeHandoff)) {
+        headers.set('X-WeKan-Document', '1');
+        headers.set('cache-control', 'no-store');
+      }
+      if (isMeteor && (nativeHandoff || (request.headers.has('acde-document') && request.headers.has('acde-window')))) {
         // Dopame limits concurrent page-resource requests. Space document
         // delivery so two windows do not start Meteor's resource burst together.
         const now = Date.now();
@@ -196,7 +203,8 @@ const application = {
         if (scheduled > now) await new Promise(resolve => setTimeout(resolve, scheduled - now));
       }
       // The older native loader only executes ES modules from package-local files.
-      const tools = legacy && request.headers.has('acde-window') ? '/wekan-tools.mjs' : '/__wekan/tools.mjs';
+      const isNative = request.headers.has('acde-window') || nativeHandoff;
+      const tools = legacy && isNative ? '/wekan-tools.mjs' : '/__wekan/tools.mjs';
       const body = isMeteor
         ? html.replace(/<\/head>/i, () => cjkMarkup + '</head>')
           .replace(/<\/body>/i,`<script type="module" src="${tools}"></script></body>`)

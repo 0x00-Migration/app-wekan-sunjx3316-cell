@@ -11,6 +11,7 @@ export const startup = `<!doctype html>
 </style>
 <main><h1>WeKan</h1><div role="status" aria-live="polite" aria-atomic="true"><p id="state"></p><small id="explain"></small></div><button hidden id="retry"></button></main>
 <script>
+(() => {
 const zh = navigator.language.startsWith('zh');
 document.documentElement.lang = zh ? 'zh' : 'en';
 const labels = zh
@@ -24,16 +25,67 @@ function show(message, detail) {
   if (state.textContent !== message) state.textContent = message;
   if (explain.textContent !== detail) explain.textContent = detail;
 }
+async function installDocument(html) {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const page = document.importNode(parsed.documentElement, true);
+  // Scripts parsed from a string are inert. Run fresh elements at their
+  // original positions after installing the document structure.
+  const scripts = [...page.querySelectorAll('script')].map(source => {
+    const anchor = document.createComment('');
+    source.parentNode.replaceChild(anchor, source);
+    return { source, anchor };
+  });
+  const styles = [...page.querySelectorAll('link[rel=stylesheet]')].map(link => new Promise(resolve => {
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', resolve, { once: true });
+  }));
+  const root = document.documentElement;
+  for (const attribute of [...root.attributes]) root.removeAttribute(attribute.name);
+  for (const attribute of page.attributes) root.setAttribute(attribute.name, attribute.value);
+  root.replaceChild(page.querySelector('head'), document.head);
+  root.replaceChild(page.querySelector('body'), document.body);
+  for (const { source, anchor } of scripts) {
+    const script = document.createElement('script');
+    for (const attribute of source.attributes) script.setAttribute(attribute.name, attribute.value);
+    script.textContent = source.textContent;
+    const type = script.getAttribute('type') || 'text/javascript';
+    const external = type === 'module' || (script.hasAttribute('src') && ['text/javascript', 'application/javascript'].includes(type));
+    const loaded = external && new Promise((resolve, reject) => {
+      script.addEventListener('load', resolve, { once: true });
+      script.addEventListener('error', () => reject(new Error('Could not load ' + script.src)), { once: true });
+    });
+    anchor.parentNode.replaceChild(script, anchor);
+    if (loaded) await loaded;
+  }
+  document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+  await Promise.all(styles);
+  window.dispatchEvent(new Event('load'));
+}
+async function openWeKan() {
+  // A full navigation makes the desktop restart the private backend.
+  const response = await fetch(location.href, {
+    cache: 'no-store', redirect: 'error',
+    headers: { Accept: 'text/html', 'X-WeKan-Open': navigator.userAgent.includes('acde/') ? 'native' : '1' }
+  });
+  if (!response.ok || response.headers.get('X-WeKan-Document') !== '1') throw new Error('WeKan document unavailable');
+  await installDocument(await response.text());
+}
 async function check() {
   try {
     const status = await (await fetch('/__wekan/status')).json();
-    if (status.phase === 'ready') { location.reload(); return; }
+    if (status.phase === 'ready') { await openWeKan(); return; }
     const failed = status.phase === 'failed';
     show(failed ? labels.failed + status.message : (labels[status.progress] || labels.install),
       !failed && status.progress === 'extract' ? labels.unpackTime : labels.offline);
     retry.hidden = !failed;
     if (failed) return;
-  } catch { show(labels.reconnect, ''); }
+  } catch (error) {
+    if (document.getElementById('state') !== state) {
+      console.error('WeKan document startup failed:', error);
+      return;
+    }
+    show(labels.reconnect, '');
+  }
   setTimeout(check, 800);
 }
 retry.onclick = async () => {
@@ -42,4 +94,5 @@ retry.onclick = async () => {
   finally { check(); }
 };
 check();
+})();
 </script></html>`;
