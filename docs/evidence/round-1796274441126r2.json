@@ -1,0 +1,15 @@
+{
+  "registration": true,
+  "boardURL": "http://acde.local/b/xyarPcEPNfcpJjj3x/offline-1796274441126r2",
+  "liveCreate": true,
+  "liveDrag": true,
+  "polls": 17,
+  "reload": true,
+  "due": "2026-12-16",
+  "attachmentSHA256": "6c46719ae469cd96a99675b1059d312b1ecd92b4cf2459ee9353012781e70495",
+  "cardDetails": true,
+  "labelFilter": true,
+  "concurrentComments": true,
+  "passwordLogin": true,
+  "afterRestart": true
+}

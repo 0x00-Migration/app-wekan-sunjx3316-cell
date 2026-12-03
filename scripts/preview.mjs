@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 const project = resolve(import.meta.dirname, '..');
 const pkg = process.argv[2] === '--source' ? project : resolve(process.argv[2] || '.acde');
@@ -13,7 +13,7 @@ const backend = pkg === project ? pkg : join(pkg, 'backend');
 const dataDir = resolve(process.env.WEKAN_DATA_DIR || '.wekan-data');
 await mkdir(dataDir, {recursive:true});
 const children = new Set();
-const info = { os: process.platform, packageRoot: pkg, dataDir };
+const info = { id:'wekan', os: process.platform, packageRoot: pkg, dataDir };
 function spawnWorker(url, args, events) {
   const program = new URL(url);
   // Source checkout has no backend/ prefix yet. Installed packages always use their own absolute path.
@@ -41,6 +41,11 @@ registerHooks({
 const application = (await import(pathToFileURL(join(backend,'server.mjs')))).default;
 const server = createServer(async (req, res) => {
   try {
+    if (req.method==='GET' && req.url==='/app/wekan/wekan-tools.mjs') {
+      res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});
+      res.end(await readFile(join(pkg,pkg === project ? 'public' : 'web','wekan-tools.mjs')));
+      return;
+    }
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
     const request = new Request('http://acde.local' + req.url, {

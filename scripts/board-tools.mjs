@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+export async function checkBoardTools(a,b,state,run) {
+  const board = state.boardURL;
+  await a.goto(board);
+  await b.goto(board);
+  const source = 'Inbox '+run, target='Done '+run, subject='Tool check '+run;
+  const inList = (page,name,title) => page.locator('.js-list').filter({has:page.locator('.list-header-name').filter({hasText:name})})
+    .locator('.js-minicard').filter({hasText:title}).first();
+  await inList(b,target,'Review '+run).waitFor({timeout:30000});
+  async function invoke(name,args) {
+    return a.evaluate(async input => {
+      const tools = await import('/app/wekan/wekan-tools.mjs');
+      return tools.invoke(input.name,input.args);
+    },{name,args});
+  }
+  const made=await invoke('create_card',{list:source,title:subject});
+  assert.equal(made.ok,true,JSON.stringify(made));
+  await inList(b,source,subject).waitFor({timeout:30000});
+  const duplicate=await invoke('create_card',{list:source,title:subject});
+  assert.equal(duplicate.error?.code,'already_exists');
+  const moved=await invoke('move_card',{from_list:source,to_list:target,title:subject});
+  assert.equal(moved.ok,true,JSON.stringify(moved));
+  await inList(b,target,subject).waitFor({timeout:30000});
+  await inList(b,source,subject).waitFor({state:'hidden'});
+  const filtered=await invoke('filter_by_label',{label:'Release '+run,enabled:true});
+  assert.equal(filtered.ok,true,JSON.stringify(filtered));
+  await inList(a,target,subject).waitFor({state:'hidden'});
+  await inList(a,target,'Review '+run).waitFor();
+  const cleared=await invoke('filter_by_label',{label:'Release '+run,enabled:false});
+  assert.equal(cleared.ok,true,JSON.stringify(cleared));
+  await inList(a,target,subject).waitFor();
+  state.boardActionHandlers=['create_card','move_card','filter_by_label'];
+}

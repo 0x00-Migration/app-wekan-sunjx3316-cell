@@ -14,6 +14,35 @@
   "capabilities": {},
   "optional": [],
   "services": [],
+  "actions": [
+    {
+      "name": "create_card",
+      "description": "Create a card in one named list on the current signed-in user's open WeKan board.",
+      "inputSchema": {
+        "type": "object", "additionalProperties": false, "required": ["list", "title"],
+        "properties": {"list": {"type": "string", "description": "Exact list name"}, "title": {"type": "string", "description": "New card title"}}
+      },
+      "annotations": {"readOnly": false, "destructive": false}
+    },
+    {
+      "name": "move_card",
+      "description": "Move a named card between two lists in its swimlane using the signed-in user's visible card controls.",
+      "inputSchema": {
+        "type": "object", "additionalProperties": false, "required": ["title", "from_list", "to_list"],
+        "properties": {"title": {"type": "string", "description": "Exact card title"}, "from_list": {"type": "string", "description": "Current list name"}, "to_list": {"type": "string", "description": "Destination list name"}}
+      },
+      "annotations": {"readOnly": false, "destructive": false}
+    },
+    {
+      "name": "filter_by_label",
+      "description": "Enable or clear one named label filter in the current WeKan window.",
+      "inputSchema": {
+        "type": "object", "additionalProperties": false, "required": ["label", "enabled"],
+        "properties": {"label": {"type": "string", "description": "Exact board label name"}, "enabled": {"type": "boolean", "description": "True to show matching cards, false to clear this label"}}
+      },
+      "annotations": {"readOnly": false, "destructive": false}
+    }
+  ],
   "backend": {
     "entry": "server.mjs",
     "lifetime": "app",

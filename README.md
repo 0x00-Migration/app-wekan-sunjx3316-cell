@@ -1,10 +1,54 @@
 # WeKan for Dopame
 
-此项目将原版 WeKan v13.37 打包为 Dopame 窗口应用。界面、账号、看板、评论、筛选、附件以及 Meteor DDP 来自上游。WeKan 自带 Bun 和 FerretDB v1.117.0 SQLite 程序由构建机下载并校验 SHA-256，成品包含运行所需的两项原生服务。应用数据写入宿主提供的私有数据目录。
+在本机注册账号、建立看板、拖动卡片，并在第二个窗口实时看到变化。此包嵌入原版 WeKan v13.37 的 Meteor 前后端与 Bun 运行时，使用上游推荐的 FerretDB v1.117.0 SQLite 存储。界面保留 WeKan 自带的中文、英文及其他语言。
 
-## 构建 Linux x64 安装包
+![正式 Linux 安装包在 Dopame 内显示原版登录页](docs/evidence/linux-host-login.png)
 
-使用 Linux x64、Node.js 22+、Bun 1.4.5、acdev 2.0.7、unzip 和 tar。在仓库根目录运行：
+## 安装与使用
+
+1. 在 [构建记录](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/workflows/check.yml) 打开目标提交，下载以 `package-` 开头的构件。先解开 GitHub 附加的一层 ZIP，再在预留至少 2 GB 空闲空间的 Linux x64 电脑上解开里面的 `wekan-linux-x64.acde.tar.gz`。
+2. 使用 Dopame 或 acdev 2.0.7 打开解出的 `.acde` 目录。首次打开时，包内 Bun 校验并解开 WeKan。后续直接使用本机缓存。
+3. 点 **注册**，填写用户名、邮箱字段和密码。此次测试使用虚构的 `example.invalid` 地址完成本地注册和密码登录。运行时无需 SMTP、MongoDB 安装、容器或互联网。
+4. 点 **添加看板**，建立两列，在其中一列底部点 **添加卡片**。打开同一看板的第二个窗口，在第一个窗口跨列拖动卡片。点击卡片标题可以添加标签、到期日、检查清单、评论与图片。在看板顶部的 **筛选** 中勾选标签即可缩小卡片范围。
+
+```sh
+tar -xzf wekan-linux-x64.acde.tar.gz
+acdev runtime app "$(pwd)/.acde"
+```
+
+账号、SQLite 数据、附件与可重建的程序缓存分别写入同一应用私有目录下的 `sqlite/`、`state/`、`attachments/` 和 `runtime-cache/`。重新打开同一应用继续使用原数据。恢复页面上的 **重试** 会重新启动本机服务。
+
+## 验收依据
+
+| 环境 | 已验证的行为 |
+| --- | --- |
+| Linux x64、acdev 2.0.7、正式安装包 | CI 解开成品存档，真正启动 Dopame 原生宿主，并对截图识别出原版登录表单。 |
+| 同一 Linux 成品的后端和原生服务、Chromium 双窗口 | 从原版界面注册，建板、建列、建卡，第二窗借助 SockJS 在无刷新的情况下显示新卡与跨列拖动。刷新后保留位置。创建标签、选到期日、填写检查清单和评论、上传图片，标签筛选能隐藏对照卡。63,154 字节的 PNG 在页面解码成功，下载与输入的 SHA-256 完全一致。 |
+| Windows x64、acdev 2.0.7 | 官方 Windows 宿主用独立测试包操作原版注册表单、新建中文看板；关闭宿主、使用同一份数据启动后，原版看板列表显示已创建的看板。 |
+
+[两轮绿色构建及验收](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47039524776) · [第一轮数据](docs/evidence/round-1796274325810r1.json) · [第二轮数据](docs/evidence/round-1796274441126r2.json) · [Linux 浏览器看板](docs/evidence/linux-browser-board.png) · [Windows 原生注册](docs/evidence/windows-native-registration.png) · [Windows 原生重开](docs/evidence/windows-native-reopened-board.png)
+
+两轮各从新数据目录开始。两个窗口刚刚同时发表评论后，测试关闭服务、立即复开，以原账号密码重登，读回卡片位置、评论、日期、清单及图片原字节。第二轮另外中止本轮专用的 FerretDB 进程，同时点两次恢复后，仍能从同一份数据读回全部内容。
+
+## 从源码构建
+
+### 键盘与总管操作
+
+添加看板、建列、添加卡片和附件等控件获得可聚焦按钮语义，按 Enter 或空格执行原版点击操作。在卡片详情里展开 **将卡片移到其他列表**，选择目标列即可跨列移动。图片下载链接包含文件名，有多个附件时可以分别定位。
+
+当前看板提供三项窗口动作。它们操作登录用户可见的原版控件。列表、卡片和标签采用完整名称，名称存在歧义时返回错误。
+
+| 动作 | 参数 | 可复测结果 |
+| --- | --- | --- |
+| `create_card` | `list`, `title` | 新卡显示在指定列表，第二窗同步出现。 |
+| `move_card` | `from_list`, `to_list`, `title` | 原列移除该卡，目标列出现该卡。 |
+| `filter_by_label` | `label`, `enabled` | 启用后仅显示匹配卡片，清除后恢复对照卡。 |
+
+自动化通过 [动作验收脚本](scripts/board-tools.mjs) 检查可见效果，通过[原生表单测试](scripts/verify-native-forms.mjs)检查宿主注册。acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现，总管外部调度须在提供该入口的桌面会话中验收。
+
+### 构建命令
+
+准备 Linux x64、Node.js 22.15 或更高版本、Python 3、Bun 1.4.5、acdev 2.0.7 和 tar。构建时按固定 SHA-256 校验两个上游发布文件。可用 `WEKAN_DOWNLOAD_CACHE` 指定已有下载的目录，离线重建运行包。Python 只在构建机上用于重新封装已校验 ZIP。
 
 ```sh
 bun install --frozen-lockfile
@@ -15,21 +59,18 @@ acdev check .acde
 tar -czf wekan-linux-x64.acde.tar.gz .acde
 ```
 
-从 CI 下载压缩包后，解包并在已安装的 Dopame 宿主打开 `.acde`。压缩包保留 Linux 程序执行位。重新构建需要联网或把两份原版发布文件预先放入 `WEKAN_DOWNLOAD_CACHE`。校验值固定在 [构建脚本](scripts/prepare.mjs)。
+原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块；启动使用包内 Bun 的 `--no-install`。宿主通过 `acde:backend.spawnWorker` 和按请求区分的数据帧传输 HTTP 及二进制请求。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
+
+有 Chrome 的机器可以对已构建的包运行如下回归。测试通过回环桥访问已安装后端，使标准浏览器可操作原版界面；私有数据按轮隔离，报告与截图写入 `test-results/`。原生渲染步骤另在 CI 中运行。
 
 ```sh
-tar -xzf wekan-linux-x64.acde.tar.gz
-acdev runtime app "$(pwd)/.acde"
+CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde
 ```
 
-## 实现与验证
+## 来源与许可
 
-宿主用 `acde:backend.spawnWorker` 启动包内 Bun。适配层以带长度的二进制帧转发原版 HTTP 请求、文件上传和响应内容。Meteor 使用它自带的 SockJS HTTP 传输以支持多窗口实时更新。Linux 上服务间通过私有 Unix 套接字通信。Windows 开发环境使用临时回环端口。账号、SQLite 数据库、附件保留在同一安装的数据目录。界面在服务准备期间显示状态和重试入口。
-
-已在 Windows x64 运行从官方发布解包的 Bun、WeKan 和 FerretDB，用隔离的数据目录成功访问原版 `/sockjs/info`。正式 Linux 宿主与比赛五项结果，以此仓库的后续具体验证记录为准。
-
-## 上游
-
-- [WeKan v13.37](https://github.com/wekan/wekan/releases/tag/v13.37)，提交 [b4d1da8](https://github.com/wekan/wekan/commit/b4d1da83d60a3aeae280f8a31df1feb59f775387)。原项目和本仓库适配代码使用 [MIT 许可](LICENSE)。上游构建内所含第三方项目保留各自的许可。
-- [WeKan 的 FerretDB v1.117.0 SQLite 发布](https://github.com/wekan/FerretDB/releases/tag/v1.117.0)，随包附上 [Apache 2.0 许可](licenses/FerretDB-LICENSE) 和 [NOTICE](licenses/FerretDB-NOTICE)。
-- [比赛认领](https://github.com/0x00-Migration/enroll/issues/139) · [迁移指南](https://0x00.community/zh-CN/events/star-hunter/guide/)
+- [WeKan v13.37](https://github.com/wekan/wekan/releases/tag/v13.37) · [原版提交 b4d1da8](https://github.com/wekan/wekan/commit/b4d1da83d60a3aeae280f8a31df1feb59f775387) · [MIT 许可](LICENSE)。上游作者为 Lauri Ojansivu 及 WeKan 贡献者。此仓库的适配代码采用 MIT 许可。
+- [FerretDB v1.117.0，WeKan SQLite 构建](https://github.com/wekan/FerretDB/releases/tag/v1.117.0) · [Apache 2.0 许可](licenses/FerretDB-LICENSE) · [NOTICE](licenses/FerretDB-NOTICE)。
+- [Bun v1.4.5](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) · [Bun、JavaScriptCore 及关联组件的原版许可说明](licenses/Bun-LICENSE.md)。各 npm 依赖保留其发布文件中的独立许可。
+- 可用 `git submodule update --init --depth 1` 检出与包对应的两套上游源码。Dopame 开发类型声明附带[独立许可](.acde-sdk/LICENSE)。
+- [正式认领 #139](https://github.com/0x00-Migration/enroll/issues/139) · [赛事迁移指南](https://0x00.community/zh-CN/events/star-hunter/guide/)

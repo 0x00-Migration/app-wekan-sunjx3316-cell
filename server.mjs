@@ -125,7 +125,20 @@ export default {
         return new Response(startup, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
       return new Response('WeKan is starting', { status: 503, headers: { 'retry-after': '2' } });
     }
-    try { return await forward(request, url); }
+    try {
+      const reply = await forward(request,url);
+      const isDocument = request.method === 'GET' && reply.status === 200 && reply.headers.get('content-type')?.includes('text/html');
+      if (!isDocument || !(url.pathname === '/' || request.headers.has('acde-document') || request.headers.get('accept')?.includes('text/html'))) return reply;
+      const html = await reply.text();
+      const headers = new Headers(reply.headers);
+      headers.delete('content-length');
+      headers.delete('etag');
+      const toolsPath = '/app/' + encodeURIComponent(info.id) + '/wekan-tools.mjs';
+      const body = html.includes('__meteor_runtime_config__')
+        ? html.replace(/<\/body>/i,'<script type="module" src="' + toolsPath + '"></script></body>')
+        : html;
+      return new Response(body,{status:reply.status,headers});
+    }
     catch { return new Response('WeKan connection interrupted', { status: 502 }); }
   },
   async shutdown() {

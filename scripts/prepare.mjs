@@ -58,22 +58,15 @@ async function acquire([url, expected]) {
 const [zip, db] = await Promise.all(assets.map(acquire));
 const stage = await mkdtemp(join(dirname(runtime), '.runtime-staging-'));
 try {
-  const extraction = process.platform === 'win32'
-    ? spawnSync('tar.exe', ['-xf', zip, '-C', stage], { stdio: 'inherit' })
-    : spawnSync('unzip', ['-q', zip, '-d', stage], { stdio: 'inherit' });
-  if (extraction.error || extraction.status !== 0) throw extraction.error || new Error('WeKan extraction failed');
-  const revision = (await readFile(join(stage, 'bundle', 'wekan-commit.txt'), 'utf8')).trim();
-  if (revision !== commit) throw new Error('Unexpected WeKan revision: ' + revision);
   const bun = windows ? 'bun.exe' : 'bun';
-  await rename(join(stage, 'bundle', bun), join(stage, bun));
   // The native acdev asset copier skips directories named node_modules. Keep the
   // entire verified Meteor tree in one tar payload. Embedded Bun extracts it offline.
   const archive = join(stage,'wekan.tar.gz');
-  const packed = spawnSync(process.platform === 'win32' ? 'tar.exe' : 'tar',
-    ['-czf', archive, '-C', stage, 'bundle'], {stdio:'inherit'});
+  const python = process.env.WEKAN_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
+  const args = python === 'py' ? ['-3'] : [];
+  const packed = spawnSync(python,[...args,join(root,'scripts','repack.py'),zip,stage,bun,commit],{stdio:'inherit'});
   if (packed.error || packed.status !== 0) throw packed.error || new Error('Archiving WeKan failed');
   const payloadSHA256 = await digest(archive);
-  await rm(join(stage,'bundle'),{recursive:true,force:true});
   await copyFile(db, join(stage, windows ? 'ferretdb.exe' : 'ferretdb'));
   if (!windows) {
     await chmod(join(stage, 'ferretdb'), 0o755);

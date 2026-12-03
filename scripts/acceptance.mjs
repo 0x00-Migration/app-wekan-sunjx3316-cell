@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { concurrentComments, details, revisit } from './card-details.mjs';
+import { checkBoardTools } from './board-tools.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright-core');
 const origin = process.env.WEKAN_TEST_URL || 'http://acde.local';
@@ -55,7 +56,9 @@ try {
   await a.locator('#at-btn').click();
   await a.locator('.js-add-board:visible').first().waitFor({timeout:45000});
   results.registration = true;
-  await a.locator('.js-add-board:visible').first().click();
+  const addBoard = a.locator('.js-add-board:visible').first().getByRole('button');
+  await addBoard.focus();
+  await addBoard.press('Space');
   const boardTitle = 'Offline ' + run;
   await a.locator('.js-new-board-title').fill(boardTitle);
   await a.locator('form:has(.js-new-board-title) [type=submit]').click();
@@ -120,6 +123,7 @@ try {
   results.reload = true;
   await a.screenshot({path:output+'/board-'+run+'.png'});
   await details(a, results, run);
+  await checkBoardTools(a,b,results,run);
   await concurrentComments(a,b,results,run);
   }
   console.log(JSON.stringify(results));
