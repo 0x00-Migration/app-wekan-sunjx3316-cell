@@ -13,6 +13,7 @@ const files = new Map([
   ['/native-window.mjs', 'export const window = { on(name, callback) { globalThis.boardRequest = callback; } };']
 ]);
 const board = '/b/an-existing-board/retained-board?view=swimlanes';
+const labelPopupNames = ['cardLabelsPopup', 'createLabelPopup'];
 const cardControls = [
   ['card-label add-label js-add-labels', 'Labels'],
   ['js-due-date', 'Due'],
@@ -31,7 +32,9 @@ const server = createServer((req, res) => {
   const tools = url.searchParams.has('browser') ? 'browser-tools.mjs' : 'native-tools.mjs';
   const lang = url.searchParams.has('chinese') ? 'zh-CN' : 'en';
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end('<!doctype html><html lang="' + lang + '"><body><script>window.openCalls = []; window.routeCalls = []; ' +
+  res.end('<!doctype html><html lang="' + lang + '"><head><style>' +
+    '.js-pop-over { position:absolute; width:380px; height:800px; z-index:99999; background:white }' +
+    '</style></head><body><script>window.openCalls = []; window.routeCalls = []; ' +
     'window.Package = {"ostrio:flow-router-extra": {FlowRouter: {go(path) { window.routeCalls.push(path); } } } };</script>' +
     '<section class="board-header-controls"><h2>Retained board</h2></section>' +
     '<main class="board-canvas"><a class="js-open-empty-add-list" title="Add List">+</a></main>' +
@@ -60,9 +63,14 @@ const browser = await chromium.launch({
   args: ['--no-proxy-server', '--host-resolver-rules=MAP acde.local 127.0.0.1:' + server.address().port]
 });
 try {
-  const page = await browser.newPage({ locale: 'en-US' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 648 } });
   const control = page.getByRole('button', { name: 'Open board in a new window' });
   const addList = page.getByRole('button', { name: 'Add list', exact: true });
+  const showLabelPopup = () => page.evaluate(() => {
+    document.querySelector('.card-details .js-add-labels').classList.add('is-active');
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="js-pop-over" data-popup="cardLabelsPopup" style="left:1200px;top:610px">Original labels</div>');
+  });
   await page.goto('http://acde.local' + board + '#checklist');
   await control.waitFor({ timeout: 4000 });
   for (const [, name] of cardControls) {
@@ -79,9 +87,25 @@ try {
   assert.equal(await page.evaluate(() => window.cardShortcuts), 0);
   await page.locator('.js-card-drag-handle i').click();
   assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), ['Drag', 'I', true]);
+  await showLabelPopup();
+  const popup = page.locator('.js-pop-over');
+  for (const name of labelPopupNames) {
+    await popup.evaluate((node, name) => node.dataset.popup = name, name);
+    assert.equal(await popup.evaluate(node => getComputedStyle(node).position), 'fixed');
+    const { x, y, width, height } = await popup.boundingBox();
+    assert.ok(x >= 12 && y >= 12 && x + width <= 1268 && y + height <= 636);
+    assert.equal(await popup.evaluate(node => node.contains(document.elementFromPoint(640, 40))), true);
+  }
+  // Original drag positioning uses important inline offsets.
+  await popup.evaluate(node => node.style.setProperty('left', '96px', 'important'));
+  assert.equal((await popup.boundingBox()).x, 96);
+  await page.locator('.card-details .js-add-labels').evaluate(node => node.classList.remove('is-active'));
+  assert.equal(await popup.evaluate(node => getComputedStyle(node).position), 'absolute');
+  await popup.evaluate(node => node.remove());
   await addList.click({ timeout: 4000 });
   assert.equal(await page.locator('.js-add-list-inline textarea:focus').count(), 1);
   console.log('PASS trusted clicks hit the original card detail controls and preserve the drag handle');
+  console.log('PASS original native label popups fit the viewport and accept original drag offsets');
   assert.deepEqual(await page.evaluate(() => window.listCalls), ['js-open-empty-add-list']);
   await page.locator('.board-canvas').evaluate(canvas => {
     canvas.innerHTML = '<a class="js-add-list-here">+</a><a class="js-add-list-here last">+</a>';
@@ -115,6 +139,9 @@ try {
   await page.goto('http://acde.local' + board + '&browser=1');
   await page.waitForLoadState('load');
   assert.equal(await control.count(), 0);
+  await showLabelPopup();
+  assert.equal(await popup.evaluate(node => getComputedStyle(node).position), 'absolute');
+  await popup.evaluate(node => node.remove());
   await addList.click({ timeout: 4000 });
   assert.equal(await page.locator('.js-add-list-inline textarea:focus').count(), 1);
   await page.goto('http://acde.local' + board + '&chinese=1');

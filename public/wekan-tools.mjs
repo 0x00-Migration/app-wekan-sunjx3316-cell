@@ -305,5 +305,22 @@ if (opener) {
   const { window: host } = await import('acde:window');
   host.on('request', followBoardRequest);
   addBoardWindowButton(opener.open);
+
+  // Use the same fixed viewport layer as the native card's date picker.
+  const labelPopupStyle = document.createElement('style');
+  labelPopupStyle.textContent = `
+    @media (min-width: 801px) {
+      body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="cardLabelsPopup"],
+      body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="createLabelPopup"] {
+        position: fixed;
+        top: 12px !important;
+        left: max(12px, calc(50% - 190px)) !important;
+        box-sizing: border-box;
+        max-height: calc(100vh - 24px);
+        margin-top: 0;
+        overflow: auto;
+      }
+    }`;
+  document.head.appendChild(labelPopupStyle);
 }
 placeAddListButton();
