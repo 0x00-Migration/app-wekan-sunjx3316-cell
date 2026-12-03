@@ -36,8 +36,8 @@ try {
   }
   step = 'confirm both native windows opened at the original board path'
   const boardPath = localStorage.getItem('wekan-form-check-board-path')
-  if (!boardPath || boardPath !== location.pathname + location.search) throw new Error('Wrong board route')
-  await wait(() => visible('.board-canvas')[0])
+  if (!boardPath) throw new Error('Missing original board route')
+  await wait(() => location.pathname + location.search === boardPath && visible('.board-canvas')[0])
   console.log('WK_PAIR_BOARD_PATH ' + host.id + ' ' + boardPath)
   step = 'wait for both native windows on the board'
   await wait(async () => (await phase('ready')).both)
