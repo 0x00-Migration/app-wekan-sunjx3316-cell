@@ -6,12 +6,12 @@
   "license": "MIT",
   "scripts": {
     "prepare:runtime": "node scripts/prepare.mjs",
-    "dev": "acdev dev",
-    "build": "node scripts/prepare.mjs && acdev build",
-    "check": "acdev check"
+    "dev": "acdev dev --web-root web",
+    "build": "node scripts/prepare.mjs && acdev build --web-root web",
+    "check": "acdev check --web-root web"
   },
   "devDependencies": {
-    "@acde/api": "https://dl.0x00.community/agentcomputer/acdev/2.0.7/acde-api-2.0.7.tar.gz"
+    "@acde/api": "file:./.acde-sdk"
   },
   "packageManager": "bun@1.4.5"
 }

@@ -9,8 +9,8 @@
 ```sh
 bun install --frozen-lockfile
 node scripts/prepare.mjs
-acdev check --platform linux
-acdev build
+acdev check --platform linux --web-root web
+acdev build --web-root web
 acdev check .acde
 tar -czf wekan-linux-x64.acde.tar.gz .acde
 ```
