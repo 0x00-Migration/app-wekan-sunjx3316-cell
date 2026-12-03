@@ -37,7 +37,7 @@ function isReady(target) {
     req.on('error', () => resolve(false));
   });
 }
-export async function startServices(dataDir, origin, signal) {
+export async function startServices(dataDir, origin, signal, report = () => {}) {
   const data = resolve(dataDir);
   for (const folder of ['state', 'sqlite', 'attachments']) await mkdir(join(data, folder), { recursive: true, mode: 0o700 });
   const bundle = await install(runtime, data);
@@ -90,11 +90,13 @@ export async function startServices(dataDir, origin, signal) {
   }
   try {
     if (signal?.aborted) throw new Error('Startup cancelled');
+    await report('database');
     const dbArgs = ['--handler=sqlite', '--telemetry=disable', '--debug-addr=', '--state-dir=' + join(data, 'state'),
       '--sqlite-url=file:./sqlite/', '--listen-addr=' + (windows ? '127.0.0.1:' + db.port : '')];
     if (!windows) dbArgs.push('--listen-unix=' + db.path);
     launch('FerretDB', join(runtime, windows ? 'ferretdb.exe' : 'ferretdb'), dbArgs, data, process.env);
     await wait(() => reachable(db), 'FerretDB');
+    await report('board');
     const mongo = windows ? '127.0.0.1:' + db.port : encodeURIComponent(db.path);
     const env = { ...process.env, NODE_ENV: 'production', ROOT_URL: origin, MONGO_URL: 'mongodb://' + mongo + '/wekan?directConnection=true',
       WRITABLE_PATH: join(data, 'attachments'), DISABLE_WEBSOCKETS: '1', DISABLE_SOCKJS_CORS: '1', WITH_API: 'true',

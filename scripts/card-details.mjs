@@ -26,7 +26,7 @@ export async function revisit(page, state, run) {
   await card.waitFor({timeout:45000});
   const title = await card.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," js-list ")][1]').locator('.list-header-name').innerText();
   assert.ok(title.includes('Done '+run));
-  await card.click();
+  await card.locator('.minicard-title-text').first().click();
   await page.locator('.js-checklist').filter({hasText:'Verify '+run}).first().waitFor();
   await page.locator('.comment-text').filter({hasText:'Reviewed '+run}).first().waitFor();
   for (const name of ['A','B']) await page.locator('.comment-text').filter({hasText:'Commit '+name+' '+run}).first().waitFor();
@@ -36,7 +36,7 @@ export async function revisit(page, state, run) {
 }
 export async function details(page, state, run) {
   await page.goto(state.boardURL);
-  await minicard(page,'Review '+run).click();
+  await minicard(page,'Review '+run).locator('.minicard-title-text').first().click();
   const card = page.locator('.card-details:visible').last();
   await card.locator('.js-add-labels:visible').first().click();
   const mark = 'Release ' + run;
@@ -93,7 +93,7 @@ export async function details(page, state, run) {
 export async function concurrentComments(a, b, state, run) {
   async function open(page) {
     await page.goto(state.boardURL);
-    await minicard(page,'Review '+run).click();
+    await minicard(page,'Review '+run).locator('.minicard-title-text').first().click();
     return page.locator('.card-details:visible form.js-new-comment-form').last();
   }
   const forms = await Promise.all([open(a),open(b)]);

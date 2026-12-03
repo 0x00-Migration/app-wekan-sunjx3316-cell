@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { recover } from './recovery.mjs';
 
 const pkg = process.argv[2] === '--source' ? '--source' : resolve(process.argv[2] || '.acde');
 const directory = await mkdtemp(join(tmpdir(),'wekan-acceptance-'));
@@ -66,6 +67,10 @@ for(let index=1;index<=2;index++) {
     await stop(app);
     app=undefined;
     app=await start(data);
+    if (index===2 && process.platform==='linux') {
+      await recover(app);
+      console.log('Recovered from the private database stopping, using the same app data.');
+    }
     await acceptance(app,run,'reopen');
     const report=JSON.parse(await readFile(join(results,'round-'+run+'.json'),'utf8'));
     assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart,true);

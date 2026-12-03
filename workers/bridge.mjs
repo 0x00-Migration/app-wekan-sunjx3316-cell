@@ -67,7 +67,8 @@ const receive = receiver((message, payload) => {
   upstream.on('error', error => { pending.delete(id); void send({ id, type: 'error', message: error.message }); });
 });
 process.stdin.on('data', receive);
-const serviceStartup = startServices(process.argv[2], process.argv[3], lifetime.signal);
+const serviceStartup = startServices(process.argv[2], process.argv[3], lifetime.signal,
+  message => send({type:'progress',message}));
 try {
   services = await serviceStartup;
   await send({ type: 'ready' });

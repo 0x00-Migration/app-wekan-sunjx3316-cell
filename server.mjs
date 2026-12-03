@@ -1,9 +1,11 @@
 import { info, spawnWorker } from 'acde:backend';
 import { chunkSize, packet, receiver } from './workers/protocol.mjs';
+import { startup } from './startup.mjs';
 
 const pending = new Map();
 const host = 'http://acde.local';
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
+let progress = 'install';
 let writes = Promise.resolve();
 function send(control, bytes) {
   const current = worker;
@@ -24,11 +26,13 @@ function fail(message) {
 function start() {
   const token = ++generation;
   phase = 'starting';
+  progress = 'install';
   lastError = '';
   const exe = /win/i.test(info.os) ? 'bun.exe' : 'bun';
   const path = info.packageRoot.replace(/[\\/]$/, '') + '/backend/workers/bridge.mjs';
   const decode = receiver(({ type, id, headers, status, message }, body) => {
     if (token !== generation) return;
+    if (type === 'progress') { progress = message; return; }
     if (type === 'ready') { phase = 'ready'; return; }
     if (type === 'failure') { fail(message); return; }
     const item = pending.get(id);
@@ -91,15 +95,29 @@ async function forward(request, url) {
   })().catch(error => { pending.delete(id); item.reject(error); });
   return response;
 }
-const startup = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>WeKan</title><style>body{background:#075873;color:white;font:18px system-ui;margin:12vh 10vw}h1{font-size:48px}button{padding:10px}</style><h1>WeKan</h1><p id="state"></p><button hidden id="retry"></button><script>const zh=navigator.language.startsWith("zh");const state=document.getElementById("state"),retry=document.getElementById("retry");retry.textContent=zh?"重试":"Retry";async function check(){const s=await(await fetch("/__wekan/status")).json();if(s.phase==="ready"){location.reload();return}state.textContent=s.phase==="failed"?(zh?"启动失败。":"Startup failed. ")+s.message:(zh?"正在打开本地看板…":"Opening your local boards…");retry.hidden=s.phase!=="failed";if(retry.hidden)setTimeout(check,800)}retry.onclick=async()=>{await fetch("/__wekan/retry",{method:"POST",headers:{"X-WeKan-Retry":"1"}});check()};check()</script></html>';
+async function retry() {
+  if (phase !== 'failed') return;
+  phase = 'starting';
+  generation++;
+  if (worker) {
+    await worker.closeStdin().catch(() => {});
+    let timer;
+    try {
+      await Promise.race([worker.exited, new Promise(resolve => {
+        timer = setTimeout(() => { worker.terminate(); resolve(); }, 2750);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  start();
+}
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (phase === 'idle') start();
-    if (url.pathname === '/__wekan/status') return Response.json({ phase, message: lastError }, { headers: { 'cache-control': 'no-store' } });
+    if (url.pathname === '/__wekan/status') return Response.json({ phase, progress, message: lastError }, { headers: { 'cache-control': 'no-store' } });
     if (url.pathname === '/__wekan/retry') {
       if (request.method !== 'POST' || request.headers.get('X-WeKan-Retry') !== '1') return new Response('', { status: 403 });
-      if (phase === 'failed') { worker?.terminate(); start(); }
+      await retry();
       return Response.json({phase});
     }
     if (phase !== 'ready') {

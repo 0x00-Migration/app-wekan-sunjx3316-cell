@@ -1,0 +1,6 @@
+[submodule "upstream/wekan"]
+	path = upstream/wekan
+	url = https://github.com/wekan/wekan.git
+[submodule "upstream/ferretdb"]
+	path = upstream/ferretdb
+	url = https://github.com/wekan/FerretDB.git
