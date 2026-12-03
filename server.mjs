@@ -4,7 +4,7 @@ import { startup } from './startup.mjs';
 
 const pending = new Map();
 const host = 'http://acde.local';
-const cjkStyles = `
+const cjkMarkup = `<style id="wekan-cjk">
 @font-face {
   font-family: "WeKan CJK";
   src: url("/__wekan/unifont-17.0.05.otf") format("opentype");
@@ -21,10 +21,11 @@ html body.has-ui-font,
 html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) {
   font-family: var(--wekan-ui-font), "WeKan CJK" !important;
 }
-`;
+</style>`;
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
 let progress = 'install';
 let writes = Promise.resolve();
+let nextNativeDocument = 0;
 function send(control, bytes, isActive) {
   const current = worker;
   const token = generation;
@@ -163,11 +164,6 @@ async function retry() {
 export default {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === '/__wekan/cjk.css' && ['GET', 'HEAD'].includes(request.method)) {
-      return new Response(request.method === 'GET' ? cjkStyles : null, {
-        headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' }
-      });
-    }
     if (phase === 'idle') start();
     if (url.pathname === '/__wekan/status') return Response.json({ phase, progress, message: lastError }, { headers: { 'cache-control': 'no-store' } });
     if (url.pathname === '/__wekan/retry') {
@@ -188,8 +184,17 @@ export default {
       const headers = new Headers(reply.headers);
       headers.delete('content-length');
       headers.delete('etag');
-      const body = html.includes('__meteor_runtime_config__')
-        ? html.replace(/<\/head>/i, '<link rel="stylesheet" href="/__wekan/cjk.css"></head>')
+      const isMeteor = html.includes('__meteor_runtime_config__');
+      if (isMeteor && request.headers.has('acde-document') && request.headers.has('acde-window')) {
+        // Dopame limits concurrent page-resource requests. Space document
+        // delivery so two windows do not start Meteor's resource burst together.
+        const now = Date.now();
+        const scheduled = Math.max(now, nextNativeDocument);
+        nextNativeDocument = scheduled + 800;
+        if (scheduled > now) await new Promise(resolve => setTimeout(resolve, scheduled - now));
+      }
+      const body = isMeteor
+        ? html.replace(/<\/head>/i, () => cjkMarkup + '</head>')
           .replace(/<\/body>/i,'<script type="module" src="/__wekan/tools.mjs"></script></body>')
         : html;
       return new Response(body,{status:reply.status,headers});

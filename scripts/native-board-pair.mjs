@@ -64,6 +64,14 @@ try {
   step = 'read matching card from the rendered list'
   await wait(() => list() && visible('.js-minicard',list()).find(card => card.innerText.includes(control.card)))
   console.log('WK_PAIR_CARD ' + host.id + ' ' + control.role + ' ' + control.card)
+  step = 'verify the offline font on the actual list heading'
+  const heading = await wait(() => visible('.list-header-name', list())[0])
+  const textNode = heading.querySelector('.viewer p') || heading
+  await wait(() => getComputedStyle(textNode).fontFamily.includes('WeKan CJK') &&
+    Array.from(document.fonts).some(face => face.family.replaceAll('"','') === 'WeKan CJK'))
+  const faces = await document.fonts.load('20px "WeKan CJK"', control.list)
+  if (!faces.some(face => face.status === 'loaded')) throw new Error('The list font did not load')
+  console.log('WK_PAIR_FONT ' + host.id + ' ' + control.role)
 } catch (error) {
   console.log('WK_PAIR_FAIL ' + host.id + ' ' + step + ' ' + String(error))
   console.log('WK_PAIR_VIEW ' + document.body.innerText.slice(0,450).replace(/\s+/g,' '))

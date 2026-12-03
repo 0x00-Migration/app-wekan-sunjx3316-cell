@@ -76,4 +76,7 @@ export function verifyNativePair(markers) {
   assert.deepEqual(results.map(match => match[1]).sort(), ids.sort())
   assert.deepEqual(results.map(match => match[2]).sort(), ['reader','writer'])
   assert.equal(results[0][3], results[1][3], 'Both windows must render the same card title')
+  const fonts = markers.map(line => /^WK_PAIR_FONT (\d+) (writer|reader)$/.exec(line)).filter(Boolean)
+  assert.deepEqual(fonts.map(match => [match[1], match[2]]).sort(),
+    results.map(match => [match[1], match[2]]).sort(), 'Both windows must load the list font')
 }
