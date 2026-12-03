@@ -6,8 +6,9 @@ const chinese = () => (document.documentElement.lang || navigator.language).star
 const local = (en,zh) => chinese() ? zh : en;
 
 const compactList = '.mini-list.js-select-list';
+const addListLinks = '.js-open-empty-add-list,.js-add-list-here';
 const controls = [
-  '.js-add-board > a', '.js-open-empty-add-list', '.js-add-list-here', '.js-card-composer', compactList,
+  '.js-add-board > a', addListLinks, '.js-card-composer', compactList,
   '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details'
 ].join(',');
 function nameControl(node) {
@@ -37,11 +38,50 @@ function nameElements(root) {
     if (filename) link.setAttribute('aria-label',(link.title || local('Download','下载'))+' '+filename);
   }
 }
+const addListButton = document.createElement('button');
+addListButton.type = 'button';
+addListButton.className = 'board-header-btn wekan-add-list';
+const listEditor = board => all(board,'.js-add-list-inline textarea:not(:disabled)').at(-1);
+const listTrigger = board => all(board,addListLinks).at(-1);
+let waitingForListEditor;
+
+addListButton.onclick = () => {
+  const board = document.querySelector('.board-canvas');
+  if (!visible(board)) return;
+  const editor = listEditor(board);
+  if (editor) {
+    editor.focus();
+    return;
+  }
+  const trigger = listTrigger(board);
+  if (trigger) {
+    waitingForListEditor = board;
+    trigger.click();
+  }
+};
+
+function placeAddListButton() {
+  const toolbar = document.querySelector('.board-header-controls');
+  const board = document.querySelector('.board-canvas');
+  const editor = visible(board) && listEditor(board);
+  if (waitingForListEditor && (waitingForListEditor !== board || editor)) {
+    if (waitingForListEditor === board) editor.focus();
+    waitingForListEditor = null;
+  }
+  if (!toolbar || !visible(board) || (!editor && !listTrigger(board))) {
+    addListButton.remove();
+  } else if (addListButton.parentNode !== toolbar) {
+    addListButton.textContent = local('Add list','添加列表');
+    toolbar.appendChild(addListButton);
+  }
+}
+
 let placeBoardWindowButton;
 nameElements(document.documentElement);
 new MutationObserver(records => {
   for (const record of records) for (const node of record.addedNodes) nameElements(node);
   placeBoardWindowButton?.();
+  placeAddListButton();
 }).observe(document.documentElement,{childList:true,subtree:true});
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.repeat || !['Enter',' '].includes(event.key)) return;
@@ -252,3 +292,4 @@ if (opener) {
   host.on('request', followBoardRequest);
   addBoardWindowButton(opener.open);
 }
+placeAddListButton();

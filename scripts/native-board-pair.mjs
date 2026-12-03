@@ -44,9 +44,9 @@ try {
   console.log('WK_PAIR ' + host.id + ' on saved board (' + control.role + ')')
   const list = () => visible('.js-list').find(el => visible('.list-header-name', el).some(label => label.textContent.trim() === control.list))
   if (control.role === 'writer') {
-    step = 'create list through original controls'
+    step = 'open the original list composer from the board toolbar'
     if (!visible('.js-add-list-inline').length) {
-      (await wait(() => visible('.js-open-empty-add-list,.js-add-list-here').at(-1))).click()
+      (await wait(() => visible('button.wekan-add-list')[0])).click()
     }
     const dialog = await wait(() => visible('.js-add-list-inline').at(-1))
     fill(visible('textarea',dialog)[0],control.list)

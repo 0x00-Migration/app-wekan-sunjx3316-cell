@@ -74,7 +74,7 @@ async function exerciseBoard(boardURL) {
   async function addList(name) {
     const dialog = a.locator('.js-add-list-inline:visible');
     if (!await dialog.count()) {
-      const button = a.locator('.js-open-empty-add-list:visible,.js-add-list-here:visible').last();
+      const button = a.getByRole('button', {name:'Add list', exact:true});
       await button.click();
     }
     await dialog.locator('textarea').fill(name);
