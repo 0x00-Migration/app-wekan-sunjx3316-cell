@@ -27,7 +27,7 @@ try {
   await writeFile(join(release,'wekan.tar.gz'),'invalid');
   const newData=join(fixture,'empty');
   await assert.rejects(install(release,newData),/damaged/);
-  assert.deepEqual(await readdir(join(newData,'runtime-cache')),[]);
+  assert.deepEqual(await readdir(join(newData,process.platform==='win32'?'r':'runtime-cache')),[]);
   assert.equal(await readFile(join(data,'user-content.txt'),'utf8'),'persistent');
   console.log('Verified concurrent first launch, repaired incomplete cache, rejected damaged archive, preserved data.');
 } finally { await rm(fixture,{recursive:true,force:true}); }

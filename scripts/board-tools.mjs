@@ -6,7 +6,7 @@ export async function checkBoardTools(a,b,state,run) {
   const source = 'Inbox '+run, target='Done '+run, subject='Tool check '+run;
   const inList = (page,name,title) => page.locator('.js-list').filter({has:page.locator('.list-header-name').filter({hasText:name})})
     .locator('.js-minicard').filter({hasText:title}).first();
-  await inList(b,target,'Review '+run).waitFor({timeout:30000});
+  await Promise.all([a,b].map(page=>inList(page,target,'Review '+run).waitFor({timeout:30000})));
   async function invoke(name,args) {
     return a.evaluate(async input => {
       const tools = await import('/__wekan/tools.mjs');

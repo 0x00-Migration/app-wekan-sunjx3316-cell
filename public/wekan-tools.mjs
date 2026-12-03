@@ -10,7 +10,7 @@ const controls = [
   '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details'
 ].join(',');
 function nameControl(node) {
-  if (!node.matches('a:not([href])')) return;
+  if (!node.matches('a:not([href]),a[href="#"]')) return;
   node.setAttribute('role','button');
   node.tabIndex = 0;
   if (!node.getAttribute('aria-label') && (node.title || text(node))) node.setAttribute('aria-label',node.title || text(node));
@@ -35,7 +35,7 @@ new MutationObserver(records => {
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.repeat || !['Enter',' '].includes(event.key)) return;
   const target=event.target;
-  if (target instanceof Element && target.matches(controls) && target.matches('a:not([href])')) {
+  if (target instanceof Element && target.matches(controls) && target.matches('a:not([href]),a[href="#"]')) {
     event.preventDefault();
     target.click();
   }

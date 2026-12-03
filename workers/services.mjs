@@ -65,7 +65,13 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     await rm(socketDir, { recursive: true, force: true });
   })();
   signal?.addEventListener('abort', stop, {once:true});
+  function ensureRunning() {
+    if (failure) throw failure;
+    if (stopping || signal?.aborted) throw new Error('Startup cancelled');
+  }
   function launch(name, program, args, cwd, env) {
+    // A progress callback may have yielded while shutdown stopped the existing children.
+    ensureRunning();
     const child = spawn(program, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     children.add(child);
     child.stdout.pipe(process.stderr, { end: false });
@@ -81,15 +87,17 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
   }
   async function wait(check, label) {
     for (let attempt = 0; attempt < 360; attempt++) {
-      if (failure) throw failure;
-      if (signal?.aborted || stopping) throw new Error('Startup cancelled');
-      if (await check()) return;
+      ensureRunning();
+      if (await check()) {
+        ensureRunning();
+        return;
+      }
       await delay(250);
     }
     throw new Error(label + ' timed out');
   }
   try {
-    if (signal?.aborted) throw new Error('Startup cancelled');
+    ensureRunning();
     await report('database');
     const dbArgs = ['--handler=sqlite', '--telemetry=disable', '--debug-addr=', '--state-dir=' + join(data, 'state'),
       '--sqlite-url=file:./sqlite/', '--listen-addr=' + (windows ? '127.0.0.1:' + db.port : '')];
@@ -105,6 +113,7 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
     launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), ['--no-install','index.mjs'], bundle, env);
     await wait(() => isReady(target), 'WeKan');
+    ensureRunning();
     return { target, stop, crashed };
   } catch (error) {
     await stop();
