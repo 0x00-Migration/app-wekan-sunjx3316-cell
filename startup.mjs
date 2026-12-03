@@ -1,3 +1,5 @@
+export const handoffParameter = '__wekan_open';
+
 export const startup = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -27,7 +29,12 @@ function show(message, detail) {
 async function check() {
   try {
     const status = await (await fetch('/__wekan/status')).json();
-    if (status.phase === 'ready') { location.reload(); return; }
+    if (status.phase === 'ready') {
+      const destination = new URL(location.href);
+      destination.searchParams.set('${handoffParameter}', '1');
+      location.assign(destination.href);
+      return;
+    }
     const failed = status.phase === 'failed';
     show(failed ? labels.failed + status.message : (labels[status.progress] || labels.install),
       !failed && status.progress === 'extract' ? labels.unpackTime : labels.offline);

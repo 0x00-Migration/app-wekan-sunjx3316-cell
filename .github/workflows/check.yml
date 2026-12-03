@@ -30,6 +30,7 @@ jobs:
       - run: acdev --version
       - run: bun install --frozen-lockfile
       - run: node scripts/verify-request-lifecycle.mjs
+      - run: node scripts/verify-startup-handoff.mjs
       - run: node scripts/prepare.mjs
       - run: workers/release/bun --no-install scripts/verify-install.mjs
       - run: workers/release/bun --no-install scripts/verify-startup-cancel.mjs

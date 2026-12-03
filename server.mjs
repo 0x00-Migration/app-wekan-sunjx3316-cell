@@ -1,10 +1,11 @@
 import { chunkSize, packet, receiver } from './workers/protocol.mjs';
-import { startup } from './startup.mjs';
+import { handoffParameter, startup } from './startup.mjs';
 import { backendHost } from './workers/backend-host.mjs';
 
 const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
 
 const pending = new Map();
+const waitingDocuments = new Set();
 const host = 'http://acde.local';
 const cjkMarkup = `<style id="wekan-cjk">
 @font-face {
@@ -52,9 +53,24 @@ function finishRequest(id, error) {
 function interruptRequests(message) {
   for (const id of pending.keys()) finishRequest(id, new Error(message));
 }
+function waitForStartup(signal) {
+  return new Promise(resolve => {
+    function finish() {
+      waitingDocuments.delete(finish);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    }
+    waitingDocuments.add(finish);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+function releaseWaitingDocuments() {
+  for (const finish of waitingDocuments) finish();
+}
 function fail(message) {
   phase = 'failed';
   lastError = message;
+  releaseWaitingDocuments();
   interruptRequests(message);
 }
 function start() {
@@ -68,7 +84,11 @@ function start() {
   const decode = receiver(({ type, id, headers, status, message }, body) => {
     if (token !== generation) return;
     if (type === 'progress') { progress = message; return; }
-    if (type === 'ready') { phase = 'ready'; return; }
+    if (type === 'ready') {
+      phase = 'ready';
+      releaseWaitingDocuments();
+      return;
+    }
     if (type === 'failure') { fail(message); return; }
     const item = pending.get(id);
     if (!item) return;
@@ -173,15 +193,24 @@ const application = {
       await retry();
       return Response.json({phase});
     }
+    const wantsDocument = request.method === 'GET' &&
+      (url.pathname === '/' || request.headers.has('acde-document') || request.headers.get('accept')?.includes('text/html'));
+    if (wantsDocument && url.searchParams.get(handoffParameter) === '1') {
+      // On the desktop, navigating can replace the window and start a new
+      // backend. Serve Meteor from this destination once that worker is ready.
+      while (phase === 'starting' && !request.signal?.aborted) await waitForStartup(request.signal);
+      if (request.signal?.aborted) return new Response('WeKan connection interrupted', { status: 502 });
+      url.searchParams.delete(handoffParameter);
+    }
     if (phase !== 'ready') {
-      if (request.method === 'GET' && (url.pathname === '/' || request.headers.get('acde-document') || request.headers.get('accept')?.includes('text/html')))
+      if (wantsDocument)
         return new Response(startup, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
       return new Response('WeKan is starting', { status: 503, headers: { 'retry-after': '2' } });
     }
     try {
       const reply = await forward(request,url);
       const isDocument = request.method === 'GET' && reply.status === 200 && reply.headers.get('content-type')?.includes('text/html');
-      if (!isDocument || !(url.pathname === '/' || request.headers.has('acde-document') || request.headers.get('accept')?.includes('text/html'))) return reply;
+      if (!isDocument || !wantsDocument) return reply;
       const html = await reply.text();
       const headers = new Headers(reply.headers);
       headers.delete('content-length');
@@ -208,7 +237,7 @@ const application = {
   async shutdown() {
     if (!worker) return;
     generation++;
-    interruptRequests('WeKan worker stopped');
+    fail('WeKan worker stopped');
     await worker.closeStdin().catch(() => {});
     // The host grants three seconds before it reaps the worker's whole process tree.
     let timer;
