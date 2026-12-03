@@ -121,9 +121,58 @@ const actions = {
     await waitFor(()=>all(document,'.js-toggle-label-filter').length,signal,'Label filters did not open.');
     const row=one(all(document,'.js-toggle-label-filter').filter(node=>text(node.querySelector('.sidebar-list-item-description'))===label),'Label '+label);
     const box=row.querySelector('input[type=checkbox]');
-    if(box.checked!==args.enabled) click(box);
-    await waitFor(()=>box.checked===args.enabled,signal,'The requested filter state was not observed.');
-    return {label,enabled:box.checked};
+    const item=row.closest('li');
+    // The original checkbox cycles through include, exclude and clear.
+    // Read the rendered filter row because the browser changes checked before WeKan updates it.
+    const current=()=>item.classList.contains('excluded') ? 'exclude' : item.classList.contains('active') ? 'include' : 'clear';
+    const nextState={clear:'include',include:'exclude',exclude:'clear'};
+    const desired=args.enabled ? 'include' : 'clear';
+    let state=current();
+    while(state!==desired) {
+      const next=nextState[state];
+      click(box);
+      await waitFor(()=>current()===next,signal,'The requested filter state was not observed.');
+      state=next;
+    }
+    return {label,enabled:args.enabled};
+  },
+  async set_card_label(args,signal) {
+    const column=requireText(args,'list'), title=requireText(args,'title'), label=requireText(args,'label');
+    if(typeof args.enabled!=='boolean') reject('invalid_argument','enabled must be a boolean.');
+    const card=one(titles(list(column),title),'Card '+title);
+    const panels=()=>all(document,'.card-details').filter(node=>node.getAttribute('aria-label')?.endsWith(': '+title));
+    const existing=panels();
+    let panel, popup, opened=false;
+    try {
+      if(card.closest('.js-minicard').matches('.is-selected') && existing.length===1) {
+        [panel]=existing;
+      } else {
+        click(card);
+        panel=await waitFor(()=>panels().find(node=>!existing.includes(node)),signal,'Card details did not open.');
+        opened=true;
+      }
+      const folded=panel.querySelector('[data-section="labels"] button[aria-expanded="false"]');
+      if(folded) {
+        click(folded);
+        await waitFor(()=>panel.querySelector('[data-section="labels"] button[aria-expanded="true"]'),signal,'The labels section did not open.');
+      }
+      const add=all(panel,'.js-add-labels').at(-1);
+      const labelPopup='.js-pop-over[data-popup="cardLabelsPopup"]';
+      const previous=all(document,labelPopup).at(-1);
+      if(previous) click(previous.querySelector('.js-close-pop-over'));
+      click(add);
+      popup=await waitFor(()=>all(document,labelPopup).at(-1),signal,'The label picker did not open.');
+      const choices=()=>all(popup,'.js-select-label').filter(node=>text(node)===label);
+      const option=one(choices(),'Label '+label);
+      if(option.classList.contains('active')!==args.enabled) click(option);
+      await waitFor(()=>choices()[0]?.classList.contains('active')===args.enabled,signal,'The requested label state was not observed.');
+      return {list:column,title,label,enabled:args.enabled};
+    } finally {
+      const closePopup=popup?.querySelector('.js-close-pop-over');
+      if(visible(closePopup)) click(closePopup);
+      const closeCard=opened && panel.querySelector('.js-close-card-details');
+      if(visible(closeCard)) click(closeCard);
+    }
   }
 };
 let running=false;
@@ -132,6 +181,7 @@ export async function invoke(name,args,signal) {
   if(!Object.hasOwn(actions,name))return {error:{code:'unknown_action',message:'Unknown board action.'}};
   running=true;
   try {
+    if(signal?.aborted)reject('cancelled','The operation was cancelled.');
     expectBoard();
     return {ok:true,output:await actions[name](args,signal)};
   } catch(error) {

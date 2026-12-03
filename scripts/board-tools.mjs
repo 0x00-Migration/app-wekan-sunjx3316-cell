@@ -29,5 +29,18 @@ export async function checkBoardTools(a,b,state,run) {
   const cleared=await invoke('filter_by_label',{label:'Release '+run,enabled:false});
   assert.equal(cleared.ok,true,JSON.stringify(cleared));
   await inList(a,target,subject).waitFor();
-  state.boardActionHandlers=['create_card','move_card','filter_by_label'];
+  await inList(a,target,'Review '+run).waitFor();
+  const label='Release '+run;
+  const labelInput={list:target,title:subject,label};
+  const labelInOtherWindow=inList(b,target,subject).locator('.minicard-labels [title='+JSON.stringify(label)+']');
+  for (const enabled of [true,true,false,false,true]) {
+    const result=await invoke('set_card_label',{...labelInput,enabled});
+    assert.deepEqual(result,{ok:true,output:{...labelInput,enabled}});
+    await labelInOtherWindow.waitFor({state:enabled ? 'visible' : 'hidden',timeout:30000});
+    assert.equal(await labelInOtherWindow.count(),Number(enabled));
+  }
+  const missing=await invoke('set_card_label',{...labelInput,label:'Unknown '+run,enabled:true});
+  assert.equal(missing.error?.code,'not_found');
+  assert.equal(await labelInOtherWindow.count(),1);
+  state.boardActionHandlers=['create_card','move_card','filter_by_label','set_card_label'];
 }

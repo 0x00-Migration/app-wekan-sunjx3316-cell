@@ -88,6 +88,10 @@ export async function details(page, state, run) {
   await minicard(page,'Review '+run).waitFor();
   state.labelFilter = true;
   await label.click();
+  await minicard(page,'Review '+run).waitFor({state:'hidden'});
+  await minicard(page,'Control '+run).waitFor();
+  await label.click();
+  await minicard(page,'Review '+run).waitFor();
   await minicard(page,'Control '+run).waitFor();
 }
 export async function concurrentComments(a, b, state, run) {

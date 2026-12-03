@@ -10,6 +10,7 @@ const run = process.env.WEKAN_ROUND || String(Date.now());
 const username = 'board' + run;
 const password = 'Wk!' + run + 'Testing29';
 const output = process.env.WEKAN_RESULTS || 'test-results';
+const boardTheme = 'wisteria';
 await mkdir(output, {recursive:true});
 const browser = await chromium.launch({
   executablePath:process.env.CHROME_BIN || undefined, headless:true,
@@ -44,6 +45,11 @@ try {
     if (mode === 'details') await details(a, results, run);
     else {
       assert.equal(await revisit(a, results, run),results.attachmentSHA256);
+      const savedLabel = a.locator('.js-minicard',{hasText:'Tool check '+run})
+        .locator('.minicard-labels [title='+JSON.stringify('Release '+run)+']');
+      await savedLabel.waitFor();
+      await a.locator('.board-wrapper.board-color-'+boardTheme).waitFor();
+      results.boardThemeAfterRestart = boardTheme;
       results.afterRestart = true;
     }
   } else {
@@ -124,6 +130,17 @@ try {
   await a.screenshot({path:output+'/board-'+run+'.png'});
   await details(a, results, run);
   await checkBoardTools(a,b,results,run);
+  await a.goto(boardURL);
+  const savedTheme = page => page.locator('.board-wrapper.board-color-'+boardTheme);
+  await a.locator('.board-wrapper').waitFor();
+  assert.equal(await savedTheme(a).count(),0,'A fresh board must have a different theme');
+  await a.locator('.js-toggle-page-sidebar:visible').click();
+  await a.locator('.js-open-board-menu:visible').click();
+  await a.locator('.js-change-board-color:visible').click();
+  await a.locator('.js-select-theme[data-color='+JSON.stringify(boardTheme)+']:visible').click();
+  await savedTheme(a).waitFor();
+  await savedTheme(b).waitFor({timeout:30000});
+  results.boardTheme = boardTheme;
   await concurrentComments(a,b,results,run);
   }
   console.log(JSON.stringify(results));

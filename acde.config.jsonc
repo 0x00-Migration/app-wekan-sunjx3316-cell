@@ -41,6 +41,15 @@
         "properties": {"label": {"type": "string", "description": "Exact board label name"}, "enabled": {"type": "boolean", "description": "True to show matching cards, false to clear this label"}}
       },
       "annotations": {"readOnly": false, "destructive": false}
+    },
+    {
+      "name": "set_card_label",
+      "description": "Add or remove an existing board label on one named card using the signed-in user's card details controls.",
+      "inputSchema": {
+        "type": "object", "additionalProperties": false, "required": ["list", "title", "label", "enabled"],
+        "properties": {"list": {"type": "string", "description": "Exact list name"}, "title": {"type": "string", "description": "Exact card title"}, "label": {"type": "string", "description": "Exact existing board label name"}, "enabled": {"type": "boolean", "description": "True to add the label, false to remove it"}}
+      },
+      "annotations": {"readOnly": false, "destructive": false}
     }
   ],
   "backend": {

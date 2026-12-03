@@ -11,7 +11,6 @@
 1. 在 [构建记录](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/workflows/check.yml) 打开目标提交，下载以 `package-` 开头的构件。先解开 GitHub 附加的一层 ZIP，再在预留至少 2 GB 空闲空间的 Linux x64 电脑上解开里面的 `wekan-linux-x64.acde.tar.gz`。
 2. 使用 Dopame 或 acdev 2.0.7 打开解出的 `.acde` 目录。首次打开时，包内 Bun 校验并解开 WeKan。后续直接使用本机缓存。
 3. 点 **注册**，填写用户名、邮箱字段和密码。此次测试使用虚构的 `example.invalid` 地址完成本地注册和密码登录。运行时无需 SMTP、MongoDB 安装、容器或互联网。
-4. 点 **添加看板**，建立两列，在其中一列底部点 **添加卡片**。打开同一看板的第二个窗口，在第一个窗口跨列拖动卡片。点击卡片标题可以添加标签、到期日、检查清单、评论与图片。在看板顶部的 **筛选** 中勾选标签即可缩小卡片范围。
 
 ```sh
 tar -xzf wekan-linux-x64.acde.tar.gz
@@ -19,6 +18,16 @@ acdev runtime app "$(pwd)/.acde"
 ```
 
 重新打开同一应用即可继续使用原看板。启动失败时，点恢复页面上的 **重试** 即可重启本机服务。
+
+## 按赛题清单复测
+
+1. 用虚构邮箱注册本机账号，退出后用同一用户名和密码登录。
+2. 点 **添加看板**，新建两列和一张卡片。把卡片拖到另一列，关闭应用的所有窗口，再次打开后确认卡片仍在目标列。
+3. 打开同一看板的第二个窗口。在第一窗新建一张卡片，再将它跨列移动。第二窗应自动出现新卡和移动后的结果。
+4. 点卡片标题，依次设置标签和到期日、添加检查清单和评论，再上传一张 PNG 图片。确认卡片能显示图片。
+5. 在看板顶部打开 **筛选**，勾选第 4 步的标签，检查无该标签的卡片是否隐藏。同一标签依次切换为包含、排除和清除。清除后确认两类卡片都显示。
+
+也可以从顶部打开侧栏，进入 **看板设置** 并更改看板颜色。关闭应用的所有窗口，再次打开并登录后，同一个看板应仍使用修改后的颜色。
 
 需要备份时，先退出 WeKan 的所有窗口，等本机服务关闭，再把应用私有数据目录里的 `sqlite/`、`state/` 和 `attachments/` 一起复制到备份位置。SQLite 保存账号和看板记录，`state/` 保存 FerretDB 的运行状态，`attachments/` 是 WeKan 的文件存储目录。恢复到新数据目录时，将这三个目录放回同一层级再启动。程序缓存会在启动时重建，Linux 使用 `runtime-cache/`，Windows 使用 `r/`。
 
@@ -41,15 +50,16 @@ acdev runtime app "$(pwd)/.acde"
 
 添加看板、建列、添加卡片和附件等控件支持键盘聚焦，按 Enter 或空格执行操作。在较窄的窗口中，用 Tab 聚焦列表，按 Enter 或空格展开，再 Tab 到卡片并按 Enter 打开。在卡片详情里展开 **将卡片移到其他列表**，选择目标列即可跨列移动。图片下载链接包含文件名，有多个附件时可以分别定位。
 
-当前看板提供三项窗口动作。它们操作登录用户可见的原版控件。列表、卡片和标签采用完整名称，名称存在歧义时返回错误。
+当前看板提供四项窗口动作。它们操作登录用户可见的原版控件。列表、卡片和标签采用完整名称，名称存在歧义时返回错误。
 
 | 动作 | 参数 | 可复测结果 |
 | --- | --- | --- |
 | `create_card` | `list`, `title` | 新卡显示在指定列表，第二窗同步出现。 |
 | `move_card` | `from_list`, `to_list`, `title` | 原列移除该卡，目标列出现该卡。 |
 | `filter_by_label` | `label`, `enabled` | 启用后仅显示匹配卡片，清除后恢复对照卡。 |
+| `set_card_label` | `list`, `title`, `label`, `enabled` | 通过卡片详情添加或移除现有标签，第二窗同步显示结果。重复设置同一状态时保留该状态。 |
 
-Linux 正式安装包已在 Dopame 原生窗口注册这三个动作，并用键盘建板、关窗后重新打开。相同安装包的浏览器回归调用动作处理程序，在第二个窗口读回卡片，并验证标签筛选和清除后的结果。[正式构建与验收日志](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47042857633) · [动作验收脚本](scripts/board-tools.mjs) · [原生表单测试](scripts/verify-native-forms.mjs)
+先前的 Linux 正式安装包已在 Dopame 原生窗口注册建卡、移卡和筛选动作，并用键盘建板、关窗后重新打开。当前浏览器回归增加了卡片标签的添加、移除与重复调用，并在第二个窗口核对每次结果。[正式构建与验收日志](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47042857633) · [动作验收脚本](scripts/board-tools.mjs) · [原生表单测试](scripts/verify-native-forms.mjs)
 
 acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现。总管从外部发起调用的完整链路仍待具备该入口的桌面会话验收。
 
@@ -68,7 +78,7 @@ tar -czf wekan-linux-x64.acde.tar.gz .acde
 
 原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块；启动使用包内 Bun 的 `--no-install`。宿主通过 `acde:backend.spawnWorker` 和按请求区分的数据帧传输 HTTP 及二进制请求。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
 
-有 Chrome 的机器可以对已构建的包运行如下回归。脚本通过本机回环连接安装包，在临时数据上测试双窗、跨列、备份恢复以及键盘操作，并将报告写入 `test-results/`。
+有 Chrome 的机器可以对已构建的包运行如下回归。脚本通过本机回环连接安装包，在两份全新的数据目录中测试双窗、跨列、键盘操作及重启后看板颜色，并在第二轮验证冷备恢复。报告写入 `test-results/`。
 
 ```sh
 CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde

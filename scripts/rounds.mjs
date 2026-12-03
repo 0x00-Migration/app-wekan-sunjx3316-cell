@@ -111,11 +111,13 @@ for(let index=1;index<=2;index++) {
     const reportPath = join(results,'round-'+run+'.json');
     const report = JSON.parse(await readFile(reportPath,'utf8'));
     assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart && report.passwordLogin,true);
+    assert.ok(report.boardTheme);
+    assert.equal(report.boardThemeAfterRestart, report.boardTheme);
     report.reopenMode = index === 2 ? 'cold-backup-in-new-directory' : 'original-directory';
     report.recoveredDatabase = recoveredDatabase;
     await writeFile(reportPath,JSON.stringify(report,null,2)+'\n');
-    if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board and attachment bytes.');
-    console.log('Round '+index+' passed, including password login and file bytes after service restart.');
+    if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board theme and attachment bytes.');
+    console.log('Round '+index+' passed, including password login, board theme and file bytes after service restart.');
     if (index === 2) {
       await verifyOfflineFont(app);
       await keyboard(app);
