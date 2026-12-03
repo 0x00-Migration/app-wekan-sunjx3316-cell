@@ -1,2 +1,8 @@
 node_modules/
 .acde/
+runtime/
+.runtime-staging-*/
+.asset-cache/
+.wekan-data/
+test-results/
+*.acde.tar.gz
