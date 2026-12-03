@@ -114,7 +114,7 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), ['--no-install','index.mjs'], bundle, env);
     await wait(() => isReady(target), 'WeKan');
     ensureRunning();
-    return { target, stop, crashed };
+    return { bundle, target, stop, crashed };
   } catch (error) {
     await stop();
     throw error;

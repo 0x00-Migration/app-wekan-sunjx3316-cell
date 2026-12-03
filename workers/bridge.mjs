@@ -1,5 +1,7 @@
 import { request } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { startServices } from './services.mjs';
 import { chunkSize, packet, receiver } from './protocol.mjs';
 
@@ -17,6 +19,38 @@ function send(control, body) {
   }));
   return queue;
 }
+
+// Meteor keeps the PDF export font in its private assets. Serve only that
+// unmodified file from the verified runtime, on demand.
+async function sendFont(id, method) {
+  const path = join(services.bundle, 'programs/server/assets/app/fonts/unifont/unifont-17.0.05.otf');
+  let cancelled = false;
+  let stream;
+  active.set(id, { destroy() { cancelled = true; stream?.destroy(); } });
+  try {
+    const { size } = await stat(path);
+    if (cancelled) return;
+    await send({ id, type: 'headers', status: 200, headers: [
+      ['Content-Type', 'font/otf'],
+      ['Content-Length', String(size)],
+      ['Cache-Control', 'public, max-age=31536000, immutable']
+    ] });
+    if (cancelled) return;
+    if (method === 'GET') {
+      stream = createReadStream(path, { highWaterMark: chunkSize });
+      for await (const part of stream) {
+        if (cancelled) return;
+        await send({ id, type: 'body' }, part);
+      }
+    }
+    if (!cancelled) await send({ id, type: 'end' });
+  } catch (error) {
+    if (!cancelled) await send({ id, type: 'error', message: error.message });
+  } finally {
+    active.delete(id);
+  }
+}
+
 async function close() {
   if (closing) return;
   closing = true;
@@ -41,6 +75,10 @@ const receive = receiver((message, payload) => {
   if (type === 'body') { pending.get(id)?.write(payload); return; }
   if (type === 'end') { pending.get(id)?.end(); return; }
   if (type !== 'request' || !services || !message.path.startsWith('/')) return;
+  if (message.path === '/__wekan/unifont-17.0.05.otf' && ['GET', 'HEAD'].includes(message.method)) {
+    void sendFont(id, message.method);
+    return;
+  }
   // For a server-rendered "/" entry, acdev 2.0.7 does not copy a public asset
   // merely referenced by returned HTML. Only this named module is served here.
   if (message.path==='/__wekan/tools.mjs' && ['GET','HEAD'].includes(message.method)) {

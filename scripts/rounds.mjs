@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,20 @@ async function acceptance(app, round, mode) {
   const result=await proc.finished;
   if(result.code!==0)throw new Error('Browser acceptance failed ('+mode+')');
 }
+async function keyboard(app) {
+  const proc = startProcess(['tests/keyboard-accessibility.mjs'], {
+    WEKAN_PREVIEW_PORT: app.port, WEKAN_RESULTS: results
+  }, {stdio:'inherit'});
+  assert.equal((await proc.finished).code, 0, 'Keyboard and board action checks');
+}
+async function verifyOfflineFont(app) {
+  const response = await fetch('http://127.0.0.1:' + app.port + '/__wekan/unifont-17.0.05.otf');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'font/otf');
+  const hash = createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex');
+  assert.equal(hash, '85701ab9b1e251ee16f4df00b13f22eac311d72b7dab427a7d975fe7f5064702');
+  console.log('The installed package served the original font with its verified SHA-256.');
+}
 for(let index=1;index<=2;index++) {
   const data=join(directory,'round-'+index);
   const run=Date.now()+'r'+index;
@@ -101,5 +116,9 @@ for(let index=1;index<=2;index++) {
     await writeFile(reportPath,JSON.stringify(report,null,2)+'\n');
     if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board and attachment bytes.');
     console.log('Round '+index+' passed, including password login and file bytes after service restart.');
+    if (index === 2) {
+      await verifyOfflineFont(app);
+      await keyboard(app);
+    }
   } finally { await stop(app); }
 }

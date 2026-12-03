@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { finished } from 'node:stream/promises'
 import { configureNativePair, verifyNativePair } from './native-pair-fixture.mjs'
 
 // Usage: node verify-native-forms.mjs <unpacked-WeKan-package> [evidence-directory] [--pair]
@@ -67,7 +69,7 @@ const firstSeconds = Number(process.env.WEKAN_NATIVE_CREATE_SECONDS ||
 assert.ok(Number.isInteger(firstSeconds) && firstSeconds > 45, 'WEKAN_NATIVE_CREATE_SECONDS must exceed 45')
 const cases = [
   ['create',['registered using original form','registered native action handlers','created and opened named board']],
-  ['reopen',['reopened saved board']]
+  ['reopen',['reopened saved board','loaded offline font for the saved title']]
 ]
 if (process.argv.slice(4).includes('--pair')) cases.push(['pair',[]])
 for (const [name, expected] of cases) {
@@ -79,11 +81,14 @@ for (const [name, expected] of cases) {
   }
   const image = path.join(evidence, name + '.png')
   const duration = name === 'create' ? firstSeconds : seconds
+  const log = createWriteStream(path.join(evidence, name + '.log'))
+  const written = finished(log)
   const child = spawn(runtime, [...runtimeArgs,...target,'--seconds',String(duration),'--shot',image,
     '--shot-after',String((duration - 8) * 1000)], {env,windowsHide:true,stdio:['ignore','pipe','pipe']})
   const markers = []
   for (const stream of [child.stdout,child.stderr]) {
     createInterface({input:stream}).on('line', line => {
+      log.write(line + '\n')
       const offset = line.search(/WEKAN_FORM_|WK_PAIR/)
       if (offset === -1) return
       const entry = line.slice(offset)
@@ -91,10 +96,16 @@ for (const [name, expected] of cases) {
       console.log(name, entry)
     })
   }
-  const exit = await new Promise((resolve,reject) => {
-    child.on('error',reject)
-    child.on('close',resolve)
-  })
+  let exit
+  try {
+    exit = await new Promise((resolve,reject) => {
+      child.on('error',reject)
+      child.on('close',resolve)
+    })
+  } finally {
+    log.end()
+    await written
+  }
   await writeFile(path.join(evidence,name + '.txt'), markers.join('\n') + '\n')
   assert.equal(exit,0,name + ' process exit')
   if (name === 'pair') verifyNativePair(markers)

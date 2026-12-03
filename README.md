@@ -2,6 +2,8 @@
 
 在本机注册账号、建立看板、拖动卡片，并在第二个窗口实时看到变化。此包嵌入原版 WeKan v13.37 的 Meteor 前后端与 Bun 运行时，使用上游推荐的 FerretDB v1.117.0 SQLite 存储。界面保留 WeKan 自带的中文、英文及其他语言。
 
+设备缺少汉字字形时，界面会从已安装的运行包读取备用字体。汉字标题和卡片内容可离线显示。
+
 ![正式 Linux 安装包在 Dopame 内显示原版登录页](docs/evidence/linux-host-login.png)
 
 ## 安装与使用
@@ -33,9 +35,11 @@ acdev runtime app "$(pwd)/.acde"
 
 两轮各从新数据目录开始。两个窗口刚刚同时发表评论后，测试关闭服务、立即复开，以原账号密码重登，读回卡片位置、评论、日期、清单及图片原字节。第二轮另外中止本轮专用的 FerretDB 进程，同时点两次恢复后，仍能从同一份数据读回全部内容。
 
+新增的冷备回归已在 Linux 正式安装包上跑通。第二轮只把三个数据目录复制到空临时目录。WeKan 重新解包后，用原账号密码登录，读回看板与图片，并再次核对附件的 SHA-256。[冷备回归](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47062580198)
+
 ## 键盘与总管操作
 
-添加看板、建列、添加卡片和附件等控件获得可聚焦按钮语义，按 Enter 或空格执行原版点击操作。在卡片详情里展开 **将卡片移到其他列表**，选择目标列即可跨列移动。图片下载链接包含文件名，有多个附件时可以分别定位。
+添加看板、建列、添加卡片和附件等控件支持键盘聚焦，按 Enter 或空格执行操作。在较窄的窗口中，用 Tab 聚焦列表，按 Enter 或空格展开，再 Tab 到卡片并按 Enter 打开。在卡片详情里展开 **将卡片移到其他列表**，选择目标列即可跨列移动。图片下载链接包含文件名，有多个附件时可以分别定位。
 
 当前看板提供三项窗口动作。它们操作登录用户可见的原版控件。列表、卡片和标签采用完整名称，名称存在歧义时返回错误。
 
@@ -64,7 +68,7 @@ tar -czf wekan-linux-x64.acde.tar.gz .acde
 
 原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块；启动使用包内 Bun 的 `--no-install`。宿主通过 `acde:backend.spawnWorker` 和按请求区分的数据帧传输 HTTP 及二进制请求。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
 
-有 Chrome 的机器可以对已构建的包运行如下回归。测试通过回环桥访问已安装后端，使标准浏览器可操作原版界面；私有数据按轮隔离，报告与截图写入 `test-results/`。原生渲染步骤另在 CI 中运行。
+有 Chrome 的机器可以对已构建的包运行如下回归。脚本通过本机回环连接安装包，在临时数据上测试双窗、跨列、备份恢复以及键盘操作，并将报告写入 `test-results/`。
 
 ```sh
 CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde
@@ -81,5 +85,6 @@ node scripts/verify-native-forms.mjs .acde test-results/native --pair
 - [WeKan v13.37](https://github.com/wekan/wekan/releases/tag/v13.37) · [原版提交 b4d1da8](https://github.com/wekan/wekan/commit/b4d1da83d60a3aeae280f8a31df1feb59f775387) · [MIT 许可](LICENSE)。上游作者为 Lauri Ojansivu 及 WeKan 贡献者。此仓库的适配代码采用 MIT 许可。
 - [FerretDB v1.117.0，WeKan SQLite 构建](https://github.com/wekan/FerretDB/releases/tag/v1.117.0) · [Apache 2.0 许可](licenses/FerretDB-LICENSE) · [NOTICE](licenses/FerretDB-NOTICE)。
 - [Bun v1.4.5](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) · [Bun、JavaScriptCore 及关联组件的原版许可说明](licenses/Bun-LICENSE.md)。各 npm 依赖保留其发布文件中的独立许可。
+- 汉字备用字体使用 WeKan 运行包自带的 [GNU Unifont 17.0.05](https://unifoundry.com/unifont/)。原字体和同目录的 `LICENSE.txt` 随包保留。
 - 可用 `git submodule update --init --depth 1` 检出与包对应的两套上游源码。Dopame 开发类型声明附带[独立许可](.acde-sdk/LICENSE)。
 - [正式认领 #139](https://github.com/0x00-Migration/enroll/issues/139) · [赛事迁移指南](https://0x00.community/zh-CN/events/star-hunter/guide/)

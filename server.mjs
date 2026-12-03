@@ -4,6 +4,24 @@ import { startup } from './startup.mjs';
 
 const pending = new Map();
 const host = 'http://acde.local';
+const cjkStyles = `
+@font-face {
+  font-family: "WeKan CJK";
+  src: url("/__wekan/unifont-17.0.05.otf") format("opentype");
+  font-display: swap;
+  unicode-range: U+2E80-303F, U+3100-312F, U+31A0-31BF, U+3400-4DBF,
+    U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+html body:not(.has-ui-font) {
+  font-family: Roboto, Poppins, "Helvetica Neue", Arial, Helvetica, "WeKan CJK", sans-serif;
+}
+
+html body.has-ui-font,
+html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) {
+  font-family: var(--wekan-ui-font), "WeKan CJK" !important;
+}
+`;
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
 let progress = 'install';
 let writes = Promise.resolve();
@@ -145,6 +163,11 @@ async function retry() {
 export default {
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/__wekan/cjk.css' && ['GET', 'HEAD'].includes(request.method)) {
+      return new Response(request.method === 'GET' ? cjkStyles : null, {
+        headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' }
+      });
+    }
     if (phase === 'idle') start();
     if (url.pathname === '/__wekan/status') return Response.json({ phase, progress, message: lastError }, { headers: { 'cache-control': 'no-store' } });
     if (url.pathname === '/__wekan/retry') {
@@ -166,7 +189,8 @@ export default {
       headers.delete('content-length');
       headers.delete('etag');
       const body = html.includes('__meteor_runtime_config__')
-        ? html.replace(/<\/body>/i,'<script type="module" src="/__wekan/tools.mjs"></script></body>')
+        ? html.replace(/<\/head>/i, '<link rel="stylesheet" href="/__wekan/cjk.css"></head>')
+          .replace(/<\/body>/i,'<script type="module" src="/__wekan/tools.mjs"></script></body>')
         : html;
       return new Response(body,{status:reply.status,headers});
     }

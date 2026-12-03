@@ -5,15 +5,24 @@ const all = (scope, selector) => [...scope.querySelectorAll(selector)].filter(vi
 const chinese = () => (document.documentElement.lang || navigator.language).startsWith('zh');
 const local = (en,zh) => chinese() ? zh : en;
 
+const compactList = '.mini-list.js-select-list';
 const controls = [
-  '.js-add-board > a', '.js-open-empty-add-list', '.js-add-list-here', '.js-card-composer',
+  '.js-add-board > a', '.js-open-empty-add-list', '.js-add-list-here', '.js-card-composer', compactList,
   '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details'
 ].join(',');
 function nameControl(node) {
   if (!node.matches('a:not([href]),a[href="#"]')) return;
   node.setAttribute('role','button');
   node.tabIndex = 0;
-  if (!node.getAttribute('aria-label') && (node.title || text(node))) node.setAttribute('aria-label',node.title || text(node));
+  if (node.matches(compactList)) {
+    const heading = node.querySelector('.list-header-name');
+    if (heading && node.id) {
+      heading.id ||= node.id + '-label';
+      node.setAttribute('aria-labelledby',heading.id);
+    }
+  } else if (!node.getAttribute('aria-label') && (node.title || text(node))) {
+    node.setAttribute('aria-label',node.title || text(node));
+  }
 }
 function nameElements(root) {
   if (!(root instanceof Element)) return;

@@ -27,6 +27,12 @@
       step = 'reopened board in the original application'
       await wait(() => document.body.innerText.includes(previous))
       console.log('WEKAN_FORM_CHECK reopened saved board')
+      step = 'load the packaged font for the saved Chinese title'
+      await wait(() => Array.from(document.fonts)
+        .some(face => face.family.replaceAll('"','') === 'WeKan CJK'))
+      const faces = await document.fonts.load('20px "WeKan CJK"', previous)
+      if (!faces.some(face => face.status === 'loaded')) throw new Error('Packaged font did not load')
+      console.log('WEKAN_FORM_CHECK loaded offline font for the saved title')
       return
     }
     const boardTile = () => visible('li.js-add-board > a[title]')
