@@ -20,7 +20,7 @@ function startProcess(args, env, options={}) {
   return {child,finished};
 }
 async function start(data) {
-  const proc=startProcess(['scripts/preview.mjs',pkg],{WEKAN_DATA_DIR:data,PORT:'0'},{stdio:['pipe','pipe','inherit']});
+  const proc=startProcess(['scripts/preview.mjs',pkg],{WEKAN_DATA_DIR:data,PORT:'0',WEKAN_CONTROL_STDIN:'1'},{stdio:['pipe','pipe','inherit']});
   const lines=createInterface({input:proc.child.stdout});
   const origin=await new Promise((ok,fail)=>{
     const timer=setTimeout(()=>fail(new Error('Preview bind timed out')),15000);

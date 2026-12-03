@@ -1,9 +1,11 @@
 import { request } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { startServices } from './services.mjs';
 import { chunkSize, packet, receiver } from './protocol.mjs';
 
 const pending = new Map();
 const active = new Map();
+const pageTools = await readFile(new URL('../public/wekan-tools.mjs',import.meta.url));
 let services;
 const lifetime = new AbortController();
 let closing = false;
@@ -39,6 +41,19 @@ const receive = receiver((message, payload) => {
   if (type === 'body') { pending.get(id)?.write(payload); return; }
   if (type === 'end') { pending.get(id)?.end(); return; }
   if (type !== 'request' || !services || !message.path.startsWith('/')) return;
+  // For a server-rendered "/" entry, acdev 2.0.7 does not copy a public asset
+  // merely referenced by returned HTML. Only this named module is served here.
+  if (message.path==='/__wekan/tools.mjs' && ['GET','HEAD'].includes(message.method)) {
+    void (async () => {
+      await send({id,type:'headers',status:200,headers:[['Content-Type','text/javascript; charset=utf-8'],['Cache-Control','no-cache']]});
+      if (message.method==='GET') {
+        for(let offset=0;offset<pageTools.length;offset+=chunkSize)
+          await send({id,type:'body'},pageTools.subarray(offset,offset+chunkSize));
+      }
+      await send({id,type:'end'});
+    })();
+    return;
+  }
   const headers = Object.fromEntries(message.headers);
   delete headers.connection;
   delete headers['transfer-encoding'];

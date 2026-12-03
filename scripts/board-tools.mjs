@@ -9,7 +9,7 @@ export async function checkBoardTools(a,b,state,run) {
   await inList(b,target,'Review '+run).waitFor({timeout:30000});
   async function invoke(name,args) {
     return a.evaluate(async input => {
-      const tools = await import('/app/wekan/wekan-tools.mjs');
+      const tools = await import('/__wekan/tools.mjs');
       return tools.invoke(input.name,input.args);
     },{name,args});
   }

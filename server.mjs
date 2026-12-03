@@ -133,9 +133,8 @@ export default {
       const headers = new Headers(reply.headers);
       headers.delete('content-length');
       headers.delete('etag');
-      const toolsPath = '/app/' + encodeURIComponent(info.id) + '/wekan-tools.mjs';
       const body = html.includes('__meteor_runtime_config__')
-        ? html.replace(/<\/body>/i,'<script type="module" src="' + toolsPath + '"></script></body>')
+        ? html.replace(/<\/body>/i,'<script type="module" src="/__wekan/tools.mjs"></script></body>')
         : html;
       return new Response(body,{status:reply.status,headers});
     }

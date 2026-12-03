@@ -38,7 +38,7 @@ jobs:
       - run: workers/release/bun --no-install scripts/verify-install.mjs
       - run: acdev check --platform linux --web-root web
       - run: acdev build --web-root web
-      - run: test -s .acde/web/wekan-tools.mjs
+      - run: test -s .acde/backend/public/wekan-tools.mjs
       - run: acdev check .acde
       - name: Archive the installable package with executable permissions
         run: tar -czf wekan-linux-x64.acde.tar.gz .acde

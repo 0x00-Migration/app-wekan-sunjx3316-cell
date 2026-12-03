@@ -52,6 +52,7 @@
       "workers/services.mjs",
       "workers/install.mjs",
       "workers/release",
+      "public/wekan-tools.mjs",
       "licenses",
       "LICENSE"
     ]
