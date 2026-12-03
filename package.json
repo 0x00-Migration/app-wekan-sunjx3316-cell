@@ -6,9 +6,9 @@
   "license": "MIT",
   "scripts": {
     "prepare:runtime": "node scripts/prepare.mjs",
-    "dev": "acdev dev --web-root web",
-    "build": "node scripts/prepare.mjs && acdev build --web-root web",
-    "check": "acdev check --web-root web"
+    "dev": "acdev dev",
+    "build": "node scripts/prepare.mjs && acdev build",
+    "check": "acdev check"
   },
   "devDependencies": {
     "@acde/api": "file:./.acde-sdk",

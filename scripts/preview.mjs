@@ -1,15 +1,18 @@
 // Exercise the installed backend and binary protocol in a normal browser.
 // For Dopame itself run acdev runtime app <package> instead.
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 const project = resolve(import.meta.dirname, '..');
 const pkg = process.argv[2] === '--source' ? project : resolve(process.argv[2] || '.acde');
 const backend = pkg === project ? pkg : join(pkg, 'backend');
+const nativeEntry = join(backend, 'server.mjs');
+const legacy = pkg !== project && !existsSync(nativeEntry);
 const dataDir = resolve(process.env.WEKAN_DATA_DIR || '.wekan-data');
 await mkdir(dataDir, {recursive:true});
 const children = new Set();
@@ -31,14 +34,18 @@ function spawnWorker(url, args, events) {
     terminate() { child.kill(); }
   };
 }
-globalThis.__wekanTestHost = {info, spawnWorker};
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier !== 'acde:backend') return next(specifier, context);
-    return { shortCircuit:true, url:'data:text/javascript,export const %7Binfo%2CspawnWorker%7D%3DglobalThis.__wekanTestHost' };
-  }
-});
-const application = (await import(pathToFileURL(join(backend,'server.mjs')))).default;
+if (legacy) {
+  process.env.ACDE_APP_DATA = dataDir;
+} else {
+  globalThis.__wekanTestHost = {info, spawnWorker};
+  registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier !== 'acde:backend') return next(specifier, context);
+      return { shortCircuit:true, url:'data:text/javascript,export const %7Binfo%2CspawnWorker%7D%3DglobalThis.__wekanTestHost' };
+    }
+  });
+}
+const application = (await import(pathToFileURL(legacy ? join(backend,'server.js') : nativeEntry))).default;
 const server = createServer(async (req, res) => {
   try {
     const abort = new AbortController();

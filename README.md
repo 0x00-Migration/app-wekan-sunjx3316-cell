@@ -9,12 +9,12 @@
 ## 安装与使用
 
 1. 在 [构建记录](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/workflows/check.yml) 打开目标提交，下载以 `package-` 开头的构件。先解开 GitHub 附加的一层 ZIP，再在预留至少 2 GB 空闲空间的 Linux x64 电脑上解开里面的 `wekan-linux-x64.acde.tar.gz`。
-2. 使用 Dopame 或 acdev 2.0.7 打开解出的 `.acde` 目录。首次打开时，包内 Bun 校验并解开 WeKan。后续直接使用本机缓存。
+2. 使用 Dopame 或 acdev 1.2.3 打开新构建的 `.acde` 目录。acdev 1.2.3 的宿主需要 Bun 1.4+ 或 Node.js 22.3+。历史 2.0.7 构件沿用同版宿主。首次打开时，包内 Bun 校验并解开 WeKan，后续使用本机缓存。
 3. 点 **注册**，填写用户名、邮箱字段和密码。此次测试使用虚构的 `example.invalid` 地址完成本地注册和密码登录。运行时无需 SMTP、MongoDB 安装、容器或互联网。
 
 ```sh
 tar -xzf wekan-linux-x64.acde.tar.gz
-acdev runtime app "$(pwd)/.acde"
+"$HOME/.acdev/current/libexec/acdev" app "$(pwd)/.acde"
 ```
 
 重新打开同一应用即可继续使用原看板。启动失败时，点恢复页面上的 **重试** 即可重启本机服务。
@@ -61,22 +61,22 @@ acdev runtime app "$(pwd)/.acde"
 
 先前的 Linux 正式安装包已在 Dopame 原生窗口注册建卡、移卡和筛选动作，并用键盘建板、关窗后重新打开。当前浏览器回归增加了卡片标签的添加、移除与重复调用，并在第二个窗口核对每次结果。[正式构建与验收日志](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47042857633) · [动作验收脚本](scripts/board-tools.mjs) · [原生表单测试](scripts/verify-native-forms.mjs)
 
-acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现。总管从外部发起调用的完整链路仍待具备该入口的桌面会话验收。
+acdev 1.2.3 和 2.0.7 的原生启动器均报告 `action` 不受支持。1.2.3 的开发 CLI 要求由具备系统总管的桌面会话审批外部动作。完整调用链仍待在该会话中验收。
 
 ## 从源码构建
 
-准备 Linux x64、Node.js 22.15 或更高版本、Python 3、Bun 1.4.5、acdev 2.0.7 和 tar。构建时按固定 SHA-256 校验两个上游发布文件。可用 `WEKAN_DOWNLOAD_CACHE` 指定已有下载的目录，离线重建运行包。Python 只在构建机上用于重新封装已校验 ZIP。
+准备 Linux x64、Node.js 22.15 或更高版本、Python 3、Bun 1.4.5、acdev 1.2.3 和 tar。CI 从官方渠道下载固定版本 1.2.3，并在解包前核对该版本发布的 SHA-256。构建时另按固定 SHA-256 校验两个上游发布文件。可用 `WEKAN_DOWNLOAD_CACHE` 指定已有下载的目录，离线重建运行包。Python 只在构建机上用于重新封装已校验 ZIP。
 
 ```sh
 bun install --frozen-lockfile
 node scripts/prepare.mjs
-acdev check --platform linux --web-root web
-acdev build --web-root web
+acdev check --platform linux
+acdev build
 acdev check .acde
 tar -czf wekan-linux-x64.acde.tar.gz .acde
 ```
 
-原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块；启动使用包内 Bun 的 `--no-install`。宿主通过 `acde:backend.spawnWorker` 和按请求区分的数据帧传输 HTTP 及二进制请求。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
+原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块。启动使用包内 Bun 的 `--no-install`。acdev 1.2.3 的应用后端用受宿主管理的子进程启动 WeKan，用 2.0.7 构建和运行时可通过 `acde:backend.spawnWorker` 启动。两套宿主使用相同的请求帧传输 HTTP 和二进制数据。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
 
 有 Chrome 的机器可以对已构建的包运行如下回归。脚本通过本机回环连接安装包，在两份全新的数据目录中测试双窗、跨列、键盘操作及重启后看板颜色，并在第二轮验证冷备恢复。报告写入 `test-results/`。
 
@@ -84,10 +84,10 @@ tar -czf wekan-linux-x64.acde.tar.gz .acde
 CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde
 ```
 
-在已有图形会话的电脑上，下面的命令会在临时目录复制安装包，用测试账号完成注册、重开看板和原生双窗建卡，随后把截图与日志写到指定目录。Windows 上可将 `ACDE_BINARY` 指向 `acde.exe`。
+在已有图形会话的电脑上，下面的命令会在临时目录复制安装包，用测试账号完成注册、重开看板和原生双窗建卡，随后把截图与日志写到指定目录。请将 `ACDE_BINARY` 指向本机的原生启动器，Windows 上为 `acdev.exe`。
 
 ```sh
-node scripts/verify-native-forms.mjs .acde test-results/native --pair
+ACDE_BINARY="$HOME/.acdev/current/libexec/acdev" node scripts/verify-native-forms.mjs .acde test-results/native --pair
 ```
 
 ## 来源与许可

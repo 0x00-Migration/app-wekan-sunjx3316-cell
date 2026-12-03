@@ -1,6 +1,8 @@
-import { info, spawnWorker } from 'acde:backend';
 import { chunkSize, packet, receiver } from './workers/protocol.mjs';
 import { startup } from './startup.mjs';
+import { backendHost } from './workers/backend-host.mjs';
+
+const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
 
 const pending = new Map();
 const host = 'http://acde.local';
@@ -161,7 +163,7 @@ async function retry() {
   }
   start();
 }
-export default {
+const application = {
   async fetch(request) {
     const url = new URL(request.url);
     if (phase === 'idle') start();
@@ -193,9 +195,11 @@ export default {
         nextNativeDocument = scheduled + 800;
         if (scheduled > now) await new Promise(resolve => setTimeout(resolve, scheduled - now));
       }
+      // The older native loader only executes ES modules from package-local files.
+      const tools = legacy && request.headers.has('acde-window') ? '/wekan-tools.mjs' : '/__wekan/tools.mjs';
       const body = isMeteor
         ? html.replace(/<\/head>/i, () => cjkMarkup + '</head>')
-          .replace(/<\/body>/i,'<script type="module" src="/__wekan/tools.mjs"></script></body>')
+          .replace(/<\/body>/i,`<script type="module" src="${tools}"></script></body>`)
         : html;
       return new Response(body,{status:reply.status,headers});
     }
@@ -213,3 +217,6 @@ export default {
     } finally { clearTimeout(timer); }
   }
 };
+
+onShutdown?.(() => application.shutdown());
+export default application;
