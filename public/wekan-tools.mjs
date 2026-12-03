@@ -306,10 +306,17 @@ if (opener) {
   host.on('request', followBoardRequest);
   addBoardWindowButton(opener.open);
 
-  // Use the same fixed viewport layer as the native card's date picker.
-  const cardPopupStyle = document.createElement('style');
-  cardPopupStyle.textContent = `
+  const nativeCardStyle = document.createElement('style');
+  nativeCardStyle.textContent = `
     @media (min-width: 801px) {
+      /* Give the checklist opener a hit area independent of its icon. */
+      .card-details .checklists-title a.add-checklist-top.js-open-inlined-form {
+        display: inline-block;
+        min-height: 24px;
+        line-height: 24px;
+      }
+
+      /* Use the same desktop layer as the card's date picker. */
       body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="cardLabelsPopup"],
       body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="createLabelPopup"],
       body:has(.card-details .js-add-attachment.is-active) .js-pop-over[data-popup="cardAttachmentsPopup"] {
@@ -322,6 +329,6 @@ if (opener) {
         overflow: auto;
       }
     }`;
-  document.head.appendChild(cardPopupStyle);
+  document.head.appendChild(nativeCardStyle);
 }
 placeAddListButton();

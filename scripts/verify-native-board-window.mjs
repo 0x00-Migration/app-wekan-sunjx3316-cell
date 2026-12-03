@@ -18,7 +18,6 @@ const cardControls = [
   ['card-label add-label js-add-labels', 'Labels'],
   ['js-due-date', 'Due'],
   ['js-add-attachment', 'Add attachment'],
-  ['add-checklist-top', 'Add checklist'],
   ['add-checklist-item', 'Add checklist item']
 ];
 const server = createServer((req, res) => {
@@ -34,6 +33,8 @@ const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end('<!doctype html><html lang="' + lang + '"><head><style>' +
     '.js-pop-over { position:absolute; width:380px; height:800px; z-index:99999; background:white }' +
+    '.checklist-fixture { width:330px; height:180px; overflow:auto }' +
+    '.checklist-fixture .add-checklist-top { padding-inline:20px }' +
     '</style></head><body><script>window.openCalls = []; window.routeCalls = []; ' +
     'window.Package = {"ostrio:flow-router-extra": {FlowRouter: {go(path) { window.routeCalls.push(path); } } } };</script>' +
     '<section class="board-header-controls"><h2>Retained board</h2></section>' +
@@ -47,6 +48,17 @@ const server = createServer((req, res) => {
     'document.querySelector(".card-details").addEventListener("click", event => {' +
     'const anchor = event.target.closest("a");' +
     'if (anchor) cardClicks.push([anchor.title, event.target.tagName, event.isTrusted]);' +
+    '});</script>' +
+    '<section class="card-details checklist-fixture nodragscroll"><div style="height:260px"></div>' +
+    '<div class="checklists-title"><h3 class="card-details-item-title">' +
+    '<div class="js-inlined-form-wrapper" style="display:contents">' +
+    '<a class="add-checklist-top js-open-inlined-form" title="Add checklist"><i class="fa fa-plus">+</i></a>' +
+    '</div></h3></div><div style="height:250px"></div></section>' +
+    '<script>document.querySelector(".checklist-fixture").addEventListener("click", event => {' +
+    'const opener = event.target.closest(".add-checklist-top"); if (!opener) return;' +
+    'cardClicks.push([opener.title, event.target.tagName, event.isTrusted]);' +
+    'const form = document.createElement("form"); form.className = "js-add-checklist";' +
+    'form.appendChild(document.createElement("textarea")); opener.replaceWith(form); form.firstChild.focus();' +
     '});</script>' +
     '<script>window.listCalls = []; document.querySelector(".board-canvas").addEventListener("click", event => {' +
     'if (!event.target.matches(".js-open-empty-add-list,.js-add-list-here")) return;' +
@@ -99,6 +111,16 @@ try {
   assert.equal(await page.evaluate(() => window.cardShortcuts), 0);
   await page.locator('.js-card-drag-handle i').click();
   assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), ['Drag', 'I', true]);
+  const checklist = page.locator('.checklist-fixture');
+  const addChecklist = checklist.getByRole('button', { name: 'Add checklist', exact: true });
+  await checklist.evaluate(card => { card.scrollTop = 240; });
+  assert.equal(await checklist.evaluate(card => card.scrollTop), 240);
+  assert.equal(await addChecklist.evaluate(node => getComputedStyle(node.parentElement).display), 'contents');
+  assert.equal(await addChecklist.evaluate(node => getComputedStyle(node).display), 'inline-block');
+  const target = await addChecklist.locator('i').boundingBox();
+  await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+  assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), ['Add checklist', 'A', true]);
+  assert.equal(await checklist.locator('form.js-add-checklist textarea:focus').count(), 1);
   await showCardPopup('cardLabelsPopup', '.js-add-labels');
   for (const name of labelPopupNames) {
     await popup.evaluate((node, name) => node.dataset.popup = name, name);
@@ -121,6 +143,7 @@ try {
   await addList.click({ timeout: 4000 });
   assert.equal(await page.locator('.js-add-list-inline textarea:focus').count(), 1);
   console.log('PASS trusted clicks hit the original card detail controls and preserve the drag handle');
+  console.log('PASS a trusted click opens the focused checklist form in a scrolled card through a display:contents wrapper');
   console.log('PASS original native card label and upload popups fit the viewport and accept original drag offsets');
   assert.deepEqual(await page.evaluate(() => window.listCalls), ['js-open-empty-add-list']);
   await page.locator('.board-canvas').evaluate(canvas => {
@@ -155,6 +178,7 @@ try {
   await page.goto('http://acde.local' + board + '&browser=1');
   await page.waitForLoadState('load');
   assert.equal(await control.count(), 0);
+  assert.equal(await addChecklist.evaluate(node => getComputedStyle(node).display), 'inline');
   await showCardPopup('cardLabelsPopup', '.js-add-labels');
   assert.equal(await popupPosition(), 'absolute');
   await popup.evaluate(node => node.remove());
