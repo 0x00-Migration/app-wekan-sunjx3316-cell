@@ -307,11 +307,12 @@ if (opener) {
   addBoardWindowButton(opener.open);
 
   // Use the same fixed viewport layer as the native card's date picker.
-  const labelPopupStyle = document.createElement('style');
-  labelPopupStyle.textContent = `
+  const cardPopupStyle = document.createElement('style');
+  cardPopupStyle.textContent = `
     @media (min-width: 801px) {
       body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="cardLabelsPopup"],
-      body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="createLabelPopup"] {
+      body:has(.card-details .js-add-labels.is-active) .js-pop-over[data-popup="createLabelPopup"],
+      body:has(.card-details .js-add-attachment.is-active) .js-pop-over[data-popup="cardAttachmentsPopup"] {
         position: fixed;
         top: 12px !important;
         left: max(12px, calc(50% - 190px)) !important;
@@ -321,6 +322,6 @@ if (opener) {
         overflow: auto;
       }
     }`;
-  document.head.appendChild(labelPopupStyle);
+  document.head.appendChild(cardPopupStyle);
 }
 placeAddListButton();
