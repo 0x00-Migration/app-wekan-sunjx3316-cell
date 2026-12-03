@@ -7,14 +7,24 @@ const local = (en,zh) => chinese() ? zh : en;
 
 const compactList = '.mini-list.js-select-list';
 const addListLinks = '.js-open-empty-add-list,.js-add-list-here';
+const cardIconControls = [
+  'a.add-label.js-add-labels', 'a.js-due-date', 'a.js-add-attachment',
+  'a.add-checklist-top', 'a.add-checklist', 'a.add-checklist-item'
+].map(selector => '.card-details ' + selector).join(',');
 const controls = [
   '.js-add-board > a', addListLinks, '.js-card-composer', compactList,
-  '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details'
+  '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details',
+  cardIconControls
 ].join(',');
 function nameControl(node) {
   if (!node.matches('a:not([href]),a[href="#"]')) return;
   node.setAttribute('role','button');
   node.tabIndex = 0;
+  if (node.matches(cardIconControls)) {
+    for (const child of node.children) {
+      if (child.matches('i.fa')) child.style.pointerEvents = 'none';
+    }
+  }
   if (node.matches(compactList)) {
     const heading = node.querySelector('.list-header-name');
     if (heading && node.id) {
@@ -83,14 +93,18 @@ new MutationObserver(records => {
   placeBoardWindowButton?.();
   placeAddListButton();
 }).observe(document.documentElement,{childList:true,subtree:true});
-document.addEventListener('keydown', event => {
+function activateControl(event, selector, stopShortcut = false) {
   if (event.defaultPrevented || event.repeat || !['Enter',' '].includes(event.key)) return;
   const target=event.target;
-  if (target instanceof Element && target.matches(controls) && target.matches('a:not([href]),a[href="#"]')) {
+  if (target instanceof Element && target.matches(selector) && target.matches('a:not([href]),a[href="#"]')) {
     event.preventDefault();
+    if (stopShortcut) event.stopPropagation();
     target.click();
   }
-});
+}
+// A focused card action owns Space, which WeKan also uses to assign cards.
+document.addEventListener('keydown', event => activateControl(event, cardIconControls, true), true);
+document.addEventListener('keydown', event => activateControl(event, controls));
 
 const openBoardRequest = 'open-board';
 const isBoardURL = url => url.origin === 'http://acde.local' && /^\/b\/[^/]+\/[^/]+(?:\/|$)/.test(url.pathname);

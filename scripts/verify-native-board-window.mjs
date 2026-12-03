@@ -13,6 +13,13 @@ const files = new Map([
   ['/native-window.mjs', 'export const window = { on(name, callback) { globalThis.boardRequest = callback; } };']
 ]);
 const board = '/b/an-existing-board/retained-board?view=swimlanes';
+const cardControls = [
+  ['card-label add-label js-add-labels', 'Labels'],
+  ['js-due-date', 'Due'],
+  ['js-add-attachment', 'Add attachment'],
+  ['add-checklist-top', 'Add checklist'],
+  ['add-checklist-item', 'Add checklist item']
+];
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://acde.local');
   const module = files.get(url.pathname);
@@ -28,6 +35,16 @@ const server = createServer((req, res) => {
     'window.Package = {"ostrio:flow-router-extra": {FlowRouter: {go(path) { window.routeCalls.push(path); } } } };</script>' +
     '<section class="board-header-controls"><h2>Retained board</h2></section>' +
     '<main class="board-canvas"><a class="js-open-empty-add-list" title="Add List">+</a></main>' +
+    '<section class="card-details nodragscroll">' +
+    [...cardControls, ['js-card-drag-handle', 'Drag']].map(([classes, title]) =>
+      '<a class="' + classes + '" title="' + title + '" style="display:inline-block;padding:8px">' +
+      '<i class="fa fa-plus" style="display:block;width:20px;text-align:center">+</i></a>').join('') +
+    '</section><script>window.cardClicks = []; window.cardShortcuts = 0;' +
+    'document.addEventListener("keydown", event => { if (event.key === " ") cardShortcuts++; });' +
+    'document.querySelector(".card-details").addEventListener("click", event => {' +
+    'const anchor = event.target.closest("a");' +
+    'if (anchor) cardClicks.push([anchor.title, event.target.tagName, event.isTrusted]);' +
+    '});</script>' +
     '<script>window.listCalls = []; document.querySelector(".board-canvas").addEventListener("click", event => {' +
     'if (!event.target.matches(".js-open-empty-add-list,.js-add-list-here")) return;' +
     'listCalls.push(event.target.className.split(" ")[0]);' +
@@ -48,8 +65,23 @@ try {
   const addList = page.getByRole('button', { name: 'Add list', exact: true });
   await page.goto('http://acde.local' + board + '#checklist');
   await control.waitFor({ timeout: 4000 });
+  for (const [, name] of cardControls) {
+    const anchor = page.getByRole('button', { name, exact: true });
+    const mark = anchor.locator('i');
+    const bounds = await mark.boundingBox({ timeout: 4000 });
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), [name, 'A', true]);
+    assert.equal(await anchor.evaluate(node => document.activeElement === node), true);
+    await anchor.press('Space');
+    assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), [name, 'A', false]);
+  }
+  assert.equal(await page.evaluate(() => window.cardClicks.length), cardControls.length * 2);
+  assert.equal(await page.evaluate(() => window.cardShortcuts), 0);
+  await page.locator('.js-card-drag-handle i').click();
+  assert.deepEqual(await page.evaluate(() => window.cardClicks.at(-1)), ['Drag', 'I', true]);
   await addList.click({ timeout: 4000 });
   assert.equal(await page.locator('.js-add-list-inline textarea:focus').count(), 1);
+  console.log('PASS trusted clicks hit the original card detail controls and preserve the drag handle');
   assert.deepEqual(await page.evaluate(() => window.listCalls), ['js-open-empty-add-list']);
   await page.locator('.board-canvas').evaluate(canvas => {
     canvas.innerHTML = '<a class="js-add-list-here">+</a><a class="js-add-list-here last">+</a>';
