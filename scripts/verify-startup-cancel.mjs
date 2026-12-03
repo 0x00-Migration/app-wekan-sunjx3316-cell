@@ -50,7 +50,7 @@ try {
       await delay(120);
     }
   }), /Startup cancelled/);
-  assert.deepEqual(phases, ['database', 'board']);
+  assert.deepEqual(phases, ['verify', 'extract', 'database', 'board']);
   const marker = join(data, 'attachments', 'board-started');
   // Startup may already have rejected by the time a late child enters its JS entry.
   for (let i = 0; i < 30; i++) {

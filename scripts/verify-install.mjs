@@ -18,16 +18,28 @@ try {
   const hash=createHash('sha256').update(bytes).digest('hex');
   await writeFile(join(release,'wekan.tar.gz'),bytes);
   await writeFile(join(release,'upstream.json'),JSON.stringify({commit,payloadSHA256:hash}));
-  const [a,b]=await Promise.all([install(release,data),install(release,data)]);
+  const firstLaunches = [[], []];
+  const [a,b]=await Promise.all(firstLaunches.map(phases => install(release,data,phase => phases.push(phase))));
   assert.equal(a,b);
+  assert.ok(firstLaunches.some(phases => phases.length), 'First launch must report its installation work');
+  for (const phases of firstLaunches) {
+    if (phases.length) assert.deepEqual(phases, ['verify', 'extract']);
+  }
   assert.equal(await readFile(join(a,'index.mjs'),'utf8'),'export {}');
   await rm(join(a,'index.mjs'));
-  await install(release,data);
+  const repair = [];
+  await install(release,data,phase => repair.push(phase));
+  assert.deepEqual(repair, ['verify', 'extract']);
   assert.equal(await readFile(join(a,'index.mjs'),'utf8'),'export {}');
   await writeFile(join(release,'wekan.tar.gz'),'invalid');
+  const cached = [];
+  assert.equal(await install(release,data,phase => cached.push(phase)), a);
+  assert.deepEqual(cached, [], 'A complete cache must skip archive verification and extraction');
   const newData=join(fixture,'empty');
-  await assert.rejects(install(release,newData),/damaged/);
+  const damaged = [];
+  await assert.rejects(install(release,newData,phase => damaged.push(phase)),/damaged/);
+  assert.deepEqual(damaged, ['verify'], 'A damaged archive must never reach extraction');
   assert.deepEqual(await readdir(join(newData,process.platform==='win32'?'r':'runtime-cache')),[]);
   assert.equal(await readFile(join(data,'user-content.txt'),'utf8'),'persistent');
-  console.log('Verified concurrent first launch, repaired incomplete cache, rejected damaged archive, preserved data.');
+  console.log('Verified first-launch and repair phases, silent cache reuse, rejection before extraction, and preserved data.');
 } finally { await rm(fixture,{recursive:true,force:true}); }

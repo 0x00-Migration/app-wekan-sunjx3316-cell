@@ -45,7 +45,9 @@ acdev runtime app "$(pwd)/.acde"
 | `move_card` | `from_list`, `to_list`, `title` | 原列移除该卡，目标列出现该卡。 |
 | `filter_by_label` | `label`, `enabled` | 启用后仅显示匹配卡片，清除后恢复对照卡。 |
 
-自动化通过 [动作验收脚本](scripts/board-tools.mjs) 检查可见效果，通过[原生表单测试](scripts/verify-native-forms.mjs)检查宿主注册。acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现，总管外部调度须在提供该入口的桌面会话中验收。
+Linux 正式安装包已在 Dopame 原生窗口注册这三个动作，并用键盘建板、关窗后重新打开。相同安装包的浏览器回归调用动作处理程序，在第二个窗口读回卡片，并验证标签筛选和清除后的结果。[正式构建与验收日志](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47042857633) · [动作验收脚本](scripts/board-tools.mjs) · [原生表单测试](scripts/verify-native-forms.mjs)
+
+acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现。总管从外部发起调用的完整链路仍待具备该入口的桌面会话验收。
 
 ## 从源码构建
 

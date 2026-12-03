@@ -62,6 +62,9 @@ if (!env.XDG_RUNTIME_DIR) {
 }
 const seconds = Number(process.env.WEKAN_NATIVE_SECONDS || 270)
 assert.ok(Number.isInteger(seconds) && seconds > 45, 'WEKAN_NATIVE_SECONDS must exceed 45')
+const firstSeconds = Number(process.env.WEKAN_NATIVE_CREATE_SECONDS ||
+  (process.platform === 'win32' ? Math.max(seconds, 480) : seconds))
+assert.ok(Number.isInteger(firstSeconds) && firstSeconds > 45, 'WEKAN_NATIVE_CREATE_SECONDS must exceed 45')
 const cases = [
   ['create',['registered using original form','registered native action handlers','created and opened named board']],
   ['reopen',['reopened saved board']]
@@ -75,8 +78,9 @@ for (const [name, expected] of cases) {
     target = ['desktop', desktop]
   }
   const image = path.join(evidence, name + '.png')
-  const child = spawn(runtime, [...runtimeArgs,...target,'--seconds',String(seconds),'--shot',image,
-    '--shot-after',String((seconds - 8) * 1000)], {env,windowsHide:true,stdio:['ignore','pipe','pipe']})
+  const duration = name === 'create' ? firstSeconds : seconds
+  const child = spawn(runtime, [...runtimeArgs,...target,'--seconds',String(duration),'--shot',image,
+    '--shot-after',String((duration - 8) * 1000)], {env,windowsHide:true,stdio:['ignore','pipe','pipe']})
   const markers = []
   for (const stream of [child.stdout,child.stderr]) {
     createInterface({input:stream}).on('line', line => {

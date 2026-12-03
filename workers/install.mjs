@@ -21,7 +21,7 @@ async function discardInterrupted(cache) {
     }
   }
 }
-export async function install(runtime, data) {
+export async function install(runtime, data, report = () => {}) {
   const {commit,payloadSHA256} = JSON.parse(await readFile(join(runtime,'upstream.json'),'utf8'));
   if (!/^[0-9a-f]{64}$/.test(payloadSHA256)) throw new Error('Invalid packaged WeKan checksum');
   const windows = process.platform === 'win32';
@@ -47,9 +47,11 @@ export async function install(runtime, data) {
   await discardInterrupted(cache);
   const stage = await mkdtemp(join(cache,'.extract-'+process.pid+'-'));
   try {
+    await report('verify');
     const bytes = await Bun.file(join(runtime,'wekan.tar.gz')).bytes();
     if (createHash('sha256').update(bytes).digest('hex') !== payloadSHA256)
       throw new Error('Packaged WeKan archive is damaged. Reinstall the application.');
+    await report('extract');
     await new Bun.Archive(bytes).extract(stage);
     if (!await ready(join(stage,'bundle'),commit)) throw new Error('WeKan archive is incomplete.');
     if (windows) await writeFile(join(stage,'.payload'),payloadSHA256);
