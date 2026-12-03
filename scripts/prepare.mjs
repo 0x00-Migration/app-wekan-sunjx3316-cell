@@ -21,10 +21,10 @@ const assets = [
   ['https://github.com/wekan/FerretDB/releases/download/v1.117.0/' + database,
     windows ? '198c3b43f5f215c8f472cb86f166196d2d508d6e0659aafb835f9e5c796b5d0f' : '2575e7eccdb82fb194cc71f0f273f5c6c01fac84dbf4897432a326f1b90b4461']
 ];
-const runtime = join(root, 'workers', 'runtime');
+const runtime = join(root, 'workers', 'release');
 const stamp = JSON.stringify({platform, commit, assets}, null, 2);
-const current = await readFile(join(runtime, 'upstream.json'), 'utf8').catch(() => null);
-if (current === stamp) {
+const current = await readFile(join(runtime, 'upstream.json'), 'utf8').then(JSON.parse).catch(() => null);
+if (current?.sources === stamp && await digest(join(runtime,'wekan.tar.gz')) === current.payloadSHA256) {
   console.log('Pinned WeKan runtime is ready.');
   process.exit(0);
 }
@@ -64,12 +64,22 @@ try {
   if (extraction.error || extraction.status !== 0) throw extraction.error || new Error('WeKan extraction failed');
   const revision = (await readFile(join(stage, 'bundle', 'wekan-commit.txt'), 'utf8')).trim();
   if (revision !== commit) throw new Error('Unexpected WeKan revision: ' + revision);
+  const bun = windows ? 'bun.exe' : 'bun';
+  await rename(join(stage, 'bundle', bun), join(stage, bun));
+  // The native acdev asset copier skips directories named node_modules. Keep the
+  // entire verified Meteor tree in one tar payload. Embedded Bun extracts it offline.
+  const archive = join(stage,'wekan.tar.gz');
+  const packed = spawnSync(process.platform === 'win32' ? 'tar.exe' : 'tar',
+    ['-czf', archive, '-C', stage, 'bundle'], {stdio:'inherit'});
+  if (packed.error || packed.status !== 0) throw packed.error || new Error('Archiving WeKan failed');
+  const payloadSHA256 = await digest(archive);
+  await rm(join(stage,'bundle'),{recursive:true,force:true});
   await copyFile(db, join(stage, windows ? 'ferretdb.exe' : 'ferretdb'));
   if (!windows) {
     await chmod(join(stage, 'ferretdb'), 0o755);
-    await chmod(join(stage, 'bundle', 'bun'), 0o755);
+    await chmod(join(stage, bun), 0o755);
   }
-  await writeFile(join(stage, 'upstream.json'), stamp);
+  await writeFile(join(stage, 'upstream.json'), JSON.stringify({sources:stamp,commit,payloadSHA256},null,2));
   await rename(stage, runtime);
   console.log('Prepared WeKan v13.37 and FerretDB v1.117.0 (' + platform + '-x64).');
 } finally {

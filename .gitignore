@@ -1,6 +1,7 @@
 node_modules/
 .acde/
 runtime/
+workers/release/
 .runtime-staging-*/
 .asset-cache/
 .wekan-data/

@@ -52,7 +52,7 @@ function start() {
     }
   });
   try {
-    worker = spawnWorker(new URL('./workers/runtime/bundle/' + exe, import.meta.url), [path, info.dataDir, host], {
+    worker = spawnWorker(new URL('./workers/release/' + exe, import.meta.url), [path, info.dataDir, host], {
       stdout(bytes) { try { decode(bytes); } catch (e) { fail(e.message); worker.terminate(); } },
       stderr(bytes) { console.log(new TextDecoder().decode(bytes).trimEnd()); },
       error(e) { if (token === generation) fail(e.message); }

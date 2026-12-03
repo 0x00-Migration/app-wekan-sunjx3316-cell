@@ -12,7 +12,7 @@ const output = process.env.WEKAN_RESULTS || 'test-results';
 await mkdir(output, {recursive:true});
 const browser = await chromium.launch({
   executablePath:process.env.CHROME_BIN || undefined, headless:true,
-  args: ['--no-proxy-server', ...(process.env.WEKAN_PREVIEW_PORT ? ['--host-resolver-rules=MAP acde.local 127.0.0.1:' + process.env.WEKAN_PREVIEW_PORT] : [])]
+  args: ['--no-proxy-server','--disable-gpu', ...(process.env.WEKAN_PREVIEW_PORT ? ['--host-resolver-rules=MAP acde.local 127.0.0.1:' + process.env.WEKAN_PREVIEW_PORT] : [])]
 });
 const context = await browser.newContext({ viewport:{width:1440,height:960},locale:'en-US' });
 await context.route('**/*', route => {

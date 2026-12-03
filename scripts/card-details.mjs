@@ -65,8 +65,10 @@ export async function details(page, state, run) {
   await form.locator('textarea').fill('Verify '+run);
   await form.locator('button[type=submit]').click();
   const check = card.locator('.js-checklist').filter({hasText:'Verify '+run}).first();
+  await check.waitFor();
   const item = check.locator('form.js-add-checklist-item:visible').last();
-  if (!await item.isVisible()) await check.locator('a.add-checklist-item:visible').last().click();
+  try { await item.waitFor({timeout:2000}); }
+  catch { await check.locator('a.add-checklist-item:visible').last().click(); }
   await item.locator('textarea').fill('Check asset');
   await item.locator('button[type=submit]').click();
   const comment = card.locator('form.js-new-comment-form');

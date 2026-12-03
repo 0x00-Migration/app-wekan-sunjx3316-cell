@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { install } from './install.mjs';
 
-const runtime = fileURLToPath(new URL('./runtime/', import.meta.url));
+const runtime = fileURLToPath(new URL('./release/', import.meta.url));
 const windows = process.platform === 'win32';
 
 async function endpoint(socketDir, name) {
@@ -39,6 +40,7 @@ function isReady(target) {
 export async function startServices(dataDir, origin, signal) {
   const data = resolve(dataDir);
   for (const folder of ['state', 'sqlite', 'attachments']) await mkdir(join(data, folder), { recursive: true, mode: 0o700 });
+  const bundle = await install(runtime, data);
   const socketDir = await mkdtemp(join(tmpdir(), 'wekan-'));
   const db = await endpoint(socketDir, 'db');
   const app = await endpoint(socketDir, 'app');
@@ -99,8 +101,7 @@ export async function startServices(dataDir, origin, signal) {
       BIND_IP: '127.0.0.1', PORT: windows ? String(app.port) : '0' };
     delete env.MONGO_OPLOG_URL;
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
-    const bundle = join(runtime, 'bundle');
-    launch('WeKan', join(bundle, windows ? 'bun.exe' : 'bun'), ['index.mjs'], bundle, env);
+    launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), ['--no-install','index.mjs'], bundle, env);
     await wait(() => isReady(target), 'WeKan');
     return { target, stop, crashed };
   } catch (error) {

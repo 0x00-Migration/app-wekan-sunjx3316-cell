@@ -18,7 +18,11 @@
     "entry": "server.mjs",
     "lifetime": "app",
     "files": [
-      "workers",
+      "workers/bridge.mjs",
+      "workers/protocol.mjs",
+      "workers/services.mjs",
+      "workers/install.mjs",
+      "workers/release",
       "licenses",
       "LICENSE"
     ]
