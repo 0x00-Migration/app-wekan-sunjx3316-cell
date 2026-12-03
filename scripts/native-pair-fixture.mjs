@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
+// This wrapper is installed only in the disposable package. It synchronizes
+// the windows and gives the fixture names. All edits go through the WeKan UI.
+function pairedBackend(app, script) {
+  const roles = new Map()
+  const ready = new Set()
+  const run = Date.now().toString(36)
+  return {
+    ...app,
+    async fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/__review/pair') {
+        const id = url.searchParams.get('window')
+        if (!roles.has(id)) roles.set(id, roles.size ? 'reader' : 'writer')
+        if (url.searchParams.get('phase') === 'ready') ready.add(id)
+        return Response.json({role:roles.get(id), both:ready.size === 2,
+          list:'协作列 ' + run, card:'共同卡片 ' + run})
+      }
+      if (url.pathname === '/__review/native-pair.js') {
+        return new Response(script, {headers:{'content-type':'text/javascript; charset=utf-8'}})
+      }
+      const reply = await app.fetch(request)
+      if (request.method !== 'GET' || reply.status !== 200 ||
+          !reply.headers.get('content-type')?.includes('text/html')) return reply
+      const html = await reply.text()
+      const headers = new Headers(reply.headers)
+      headers.delete('content-length')
+      const body = html.includes('/__wekan/status') ? html : html.replace(/<\/body>/i,
+        '<script type="module" src="/__review/native-pair.js"></script></body>')
+      return new Response(body, {status:reply.status, headers})
+    }
+  }
+}
+
+export async function configureNativePair(pkg, backend, testEntry) {
+  const probe = await readFile(new URL('./native-board-pair.mjs', import.meta.url), 'utf8')
+  const source = 'import app from ' + JSON.stringify('./' + path.basename(backend)) + '\n' +
+    'export default (' + pairedBackend.toString() + ')(app, ' + JSON.stringify(probe) + ')\n'
+  await writeFile(path.join(path.dirname(backend), testEntry), source)
+  const manifestFile = path.join(pkg, 'package.json')
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'))
+  const app = manifest.acde.apps[0]
+  assert.equal(app.multiple, true, 'The installed WeKan manifest allows multiple windows')
+  assert.equal(app.backend.lifetime, 'app', 'The installed backend is shared by the windows')
+  const id = 'wekan-pair-qa-' + process.pid
+  const dir = 'native-pair-desktop'
+  manifest.acde.desktops = [{id, name:'WeKan native collaboration test', entry:dir + '/index.html'}]
+  manifest.acde.assets['/desktop/' + id + '/'] = [dir]
+  await mkdir(path.join(pkg, dir))
+  const appId = JSON.stringify(app.id)
+  const desktop = [
+    '<!doctype html><meta charset="utf-8"><title>WeKan collaboration test</title><script type="module">',
+    'import {open} from "acde:open"',
+    'const first = await open(' + appId + ')',
+    'const second = await open(' + appId + ', null, {newWindow:true})',
+    'console.log("WK_PAIR_WINDOWS " + JSON.stringify([first.window, second.window]))',
+    '</script>'
+  ].join('\n')
+  await writeFile(path.join(pkg, dir, 'index.html'), desktop)
+  await writeFile(manifestFile, JSON.stringify(manifest))
+  return id
+}
+
+export function verifyNativePair(markers) {
+  const windows = markers.find(line => line.startsWith('WK_PAIR_WINDOWS '))
+  assert.ok(windows, 'The desktop reported its window IDs')
+  const ids = JSON.parse(windows.slice('WK_PAIR_WINDOWS '.length)).map(String)
+  assert.equal(ids.length, 2)
+  assert.notEqual(ids[0], ids[1], 'Expected two distinct native windows')
+  assert.ok(!markers.some(line => line.startsWith('WK_PAIR_FAIL')), 'A native window reported a failed step')
+  const results = markers.map(line => /^WK_PAIR_CARD (\d+) (writer|reader) (.+)$/.exec(line)).filter(Boolean)
+  assert.equal(results.length, 2, 'Both native windows must observe the card')
+  assert.deepEqual(results.map(match => match[1]).sort(), ids.sort())
+  assert.deepEqual(results.map(match => match[2]).sort(), ['reader','writer'])
+  assert.equal(results[0][3], results[1][3], 'Both windows must render the same card title')
+}

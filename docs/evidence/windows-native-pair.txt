@@ -1,0 +1,9 @@
+1651.159 I acde js: WK_PAIR_WINDOWS [1048576,1048577]
+96355.822 I acde js: WK_PAIR 1048577 on saved board (writer)
+96668.466 I acde js: WK_PAIR 1048576 on saved board (reader)
+97575.561 I acde js: WK_PAIR 1048576 saw new list in reader (mini-list js-select-list js-list mobile-view)
+97599.388 I acde js: WK_PAIR 1048577 saw new list in writer (mini-list js-select-list js-list mobile-view)
+97890.474 I acde js: WK_PAIR 1048576 opened compact list in reader
+97909.098 I acde js: WK_PAIR 1048577 opened compact list in writer
+98813.811 I acde js: WK_PAIR_CARD 1048576 reader 共同卡片 mx749ptz
+98951.339 I acde js: WK_PAIR_CARD 1048577 writer 共同卡片 mx749ptz

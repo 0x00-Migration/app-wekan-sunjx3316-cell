@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -30,18 +30,29 @@ async function start(data) {
     });
     proc.finished.then(({code})=>{clearTimeout(timer);fail(new Error('Preview exited '+code));});
   });
-  const until=Date.now()+150000;
-  while(Date.now()<until) {
-    const status=await (await fetch(origin+'/__wekan/status')).json();
-    if(status.phase==='failed') throw new Error(status.message);
-    if(status.phase==='ready') {
-      assert.equal((await (await fetch(origin+'/sockjs/info')).json()).websocket,false);
-      return {...proc,port:new URL(origin).port};
+  // First-run extraction has taken almost 150 seconds on Windows before
+  // FerretDB even starts. Give each reported phase its own bounded deadline.
+  let stage = 'install';
+  let until = Date.now() + 360000;
+  try {
+    while (Date.now() < until) {
+      const status = await (await fetch(origin+'/__wekan/status')).json();
+      if (status.phase === 'failed') throw new Error(status.message);
+      if (status.phase === 'ready') {
+        assert.equal((await (await fetch(origin+'/sockjs/info')).json()).websocket,false);
+        return {...proc,port:new URL(origin).port};
+      }
+      if (status.progress && status.progress !== stage) {
+        stage = status.progress;
+        until = Date.now() + (['database','board'].includes(stage) ? 150000 : 360000);
+      }
+      await delay(500);
     }
-    await delay(500);
+    throw new Error('WeKan startup timed out during ' + stage);
+  } catch (error) {
+    await stop(proc);
+    throw error;
   }
-  proc.child.stdin.end();
-  throw new Error('WeKan startup timed out');
 }
 async function stop(proc) {
   if (!proc) return;
@@ -66,7 +77,15 @@ for(let index=1;index<=2;index++) {
     await acceptance(app,run,'create');
     await stop(app);
     app=undefined;
-    app=await start(data);
+    let reopenDirectory = data;
+    if (index === 2) {
+      // Copy only the three user-data directories after a clean shutdown.
+      // The installed package reconstructs its runtime cache at the new location.
+      reopenDirectory = await mkdtemp(join(directory,'restored-'));
+      for (const folder of ['sqlite','state','attachments'])
+        await cp(join(data,folder),join(reopenDirectory,folder),{recursive:true});
+    }
+    app=await start(reopenDirectory);
     if (index===2 && process.platform==='linux') {
       await recover(app);
       console.log('Recovered from the private database stopping, using the same app data.');
@@ -74,6 +93,7 @@ for(let index=1;index<=2;index++) {
     await acceptance(app,run,'reopen');
     const report=JSON.parse(await readFile(join(results,'round-'+run+'.json'),'utf8'));
     assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart,true);
+    if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board and attachment bytes.');
     console.log('Round '+index+' passed, including password login and file bytes after service restart.');
   } finally { await stop(app); }
 }

@@ -16,7 +16,9 @@ tar -xzf wekan-linux-x64.acde.tar.gz
 acdev runtime app "$(pwd)/.acde"
 ```
 
-账号、SQLite 数据、附件与可重建的程序缓存分别写入同一应用私有目录下的 `sqlite/`、`state/`、`attachments/` 和 `runtime-cache/`。重新打开同一应用继续使用原数据。恢复页面上的 **重试** 会重新启动本机服务。
+重新打开同一应用即可继续使用原看板。启动失败时，点恢复页面上的 **重试** 即可重启本机服务。
+
+需要备份时，先退出 WeKan 的所有窗口，等本机服务关闭，再把应用私有数据目录里的 `sqlite/`、`state/` 和 `attachments/` 一起复制到备份位置。SQLite 保存账号和看板记录，`state/` 保存 FerretDB 的运行状态，`attachments/` 是 WeKan 的文件存储目录。恢复到新数据目录时，将这三个目录放回同一层级再启动。程序缓存会在启动时重建，Linux 使用 `runtime-cache/`，Windows 使用 `r/`。
 
 ## 验收依据
 
@@ -25,14 +27,13 @@ acdev runtime app "$(pwd)/.acde"
 | Linux x64、acdev 2.0.7、正式安装包 | CI 解开成品存档，真正启动 Dopame 原生宿主，并对截图识别出原版登录表单。 |
 | 同一 Linux 成品的后端和原生服务、Chromium 双窗口 | 从原版界面注册，建板、建列、建卡，第二窗借助 SockJS 在无刷新的情况下显示新卡与跨列拖动。刷新后保留位置。创建标签、选到期日、填写检查清单和评论、上传图片，标签筛选能隐藏对照卡。63,154 字节的 PNG 在页面解码成功，下载与输入的 SHA-256 完全一致。 |
 | Windows x64、acdev 2.0.7 | 官方 Windows 宿主用独立测试包操作原版注册表单、新建中文看板；关闭宿主、使用同一份数据启动后，原版看板列表显示已创建的看板。 |
+| Windows x64、Dopame 双窗口 | 用独立测试包在桌面打开两个原生窄窗口。两窗打开同一块看板，第一窗创建列表，第二窗自动收到。两窗分别展开列表后，第一窗新建的中文卡片也实时出现在第二窗。[截图](docs/evidence/windows-native-pair.png) · [带窗口编号的宿主日志](docs/evidence/windows-native-pair.txt) |
 
 [两轮绿色构建及验收](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47039524776) · [第一轮数据](docs/evidence/round-1796274325810r1.json) · [第二轮数据](docs/evidence/round-1796274441126r2.json) · [Linux 浏览器看板](docs/evidence/linux-browser-board.png) · [Windows 原生注册](docs/evidence/windows-native-registration.png) · [Windows 原生重开](docs/evidence/windows-native-reopened-board.png)
 
 两轮各从新数据目录开始。两个窗口刚刚同时发表评论后，测试关闭服务、立即复开，以原账号密码重登，读回卡片位置、评论、日期、清单及图片原字节。第二轮另外中止本轮专用的 FerretDB 进程，同时点两次恢复后，仍能从同一份数据读回全部内容。
 
-## 从源码构建
-
-### 键盘与总管操作
+## 键盘与总管操作
 
 添加看板、建列、添加卡片和附件等控件获得可聚焦按钮语义，按 Enter 或空格执行原版点击操作。在卡片详情里展开 **将卡片移到其他列表**，选择目标列即可跨列移动。图片下载链接包含文件名，有多个附件时可以分别定位。
 
@@ -46,7 +47,7 @@ acdev runtime app "$(pwd)/.acde"
 
 自动化通过 [动作验收脚本](scripts/board-tools.mjs) 检查可见效果，通过[原生表单测试](scripts/verify-native-forms.mjs)检查宿主注册。acdev 2.0.7 的 native CLI 会报告 `action` 子命令尚未实现，总管外部调度须在提供该入口的桌面会话中验收。
 
-### 构建命令
+## 从源码构建
 
 准备 Linux x64、Node.js 22.15 或更高版本、Python 3、Bun 1.4.5、acdev 2.0.7 和 tar。构建时按固定 SHA-256 校验两个上游发布文件。可用 `WEKAN_DOWNLOAD_CACHE` 指定已有下载的目录，离线重建运行包。Python 只在构建机上用于重新封装已校验 ZIP。
 
@@ -65,6 +66,12 @@ tar -czf wekan-linux-x64.acde.tar.gz .acde
 
 ```sh
 CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde
+```
+
+在已有图形会话的电脑上，下面的命令会在临时目录复制安装包，用测试账号完成注册、重开看板和原生双窗建卡，随后把截图与日志写到指定目录。Windows 上可将 `ACDE_BINARY` 指向 `acde.exe`。
+
+```sh
+node scripts/verify-native-forms.mjs .acde test-results/native --pair
 ```
 
 ## 来源与许可

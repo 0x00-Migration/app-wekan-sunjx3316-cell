@@ -7,24 +7,38 @@ const host = 'http://acde.local';
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
 let progress = 'install';
 let writes = Promise.resolve();
-function send(control, bytes) {
+function send(control, bytes, isActive) {
   const current = worker;
+  const token = generation;
   const data = packet(control, bytes);
-  const write = writes.then(() => current.write(data));
+  const write = writes.then(() => {
+    if (token === generation && (!isActive || isActive())) return current.write(data);
+  });
   writes = write.catch(() => {});
   return write;
+}
+function finishRequest(id, error) {
+  const item = pending.get(id);
+  if (!item) return;
+  pending.delete(id);
+  item.dispose();
+  if (error) {
+    if (item.stream) item.stream.error(error);
+    else item.reject(error);
+  }
+  return item;
+}
+function interruptRequests(message) {
+  for (const id of pending.keys()) finishRequest(id, new Error(message));
 }
 function fail(message) {
   phase = 'failed';
   lastError = message;
-  for (const item of pending.values()) {
-    if (item.stream) item.stream.error(new Error(message));
-    else item.reject(new Error(message));
-  }
-  pending.clear();
+  interruptRequests(message);
 }
 function start() {
   const token = ++generation;
+  writes = Promise.resolve();
   phase = 'starting';
   progress = 'install';
   lastError = '';
@@ -41,19 +55,12 @@ function start() {
       const noBody = item.method === 'HEAD' || [204, 205, 304].includes(status);
       const stream = noBody ? null : new ReadableStream({
         start(controller) { item.stream = controller; },
-        cancel() { pending.delete(id); return send({ type: 'cancel', id }); }
+        cancel() { return item.cancel(); }
       });
       item.resolve(new Response(stream, { status, headers }));
     } else if (type === 'body') item.stream?.enqueue(body);
-    else {
-      pending.delete(id);
-      if (type === 'end') item.stream?.close();
-      if (type === 'error') {
-        const error = new Error(message);
-        if (item.stream) item.stream.error(error);
-        else item.reject(error);
-      }
-    }
+    else if (type === 'end') finishRequest(id)?.stream?.close();
+    else if (type === 'error') finishRequest(id, new Error(message));
   });
   try {
     worker = spawnWorker(new URL('./workers/release/' + exe, import.meta.url), [path, info.dataDir, host], {
@@ -68,31 +75,56 @@ function start() {
 }
 async function forward(request, url) {
   const id = ++nextId;
+  const token = generation;
   let item;
   const response = new Promise((resolve, reject) => { item = { resolve, reject, method: request.method }; });
-  pending.set(id, item);
-  const abort = () => {
-    if (!pending.delete(id)) return;
-    void send({ type: 'cancel', id }).catch(() => {});
-    const error = new Error('Request cancelled');
-    if (item.stream) item.stream.error(error); else item.reject(error);
+  let reader, uploadDone = !request.body;
+  const isActive = () => pending.has(id) && token === generation;
+  const abort = () => { void item.cancel(new Error('Request cancelled')); };
+  item.dispose = () => {
+    request.signal?.removeEventListener('abort', abort);
+    if (!uploadDone) {
+      const source = reader || (request.body.locked ? null : request.body);
+      if (source) void source.cancel().catch(() => {});
+    }
+    reader?.releaseLock();
+    reader = undefined;
   };
+  item.cancel = async error => {
+    if (finishRequest(id, error) && token === generation) {
+      await send({ type: 'cancel', id }).catch(() => {});
+    }
+  };
+  pending.set(id, item);
+  if (request.signal?.aborted) {
+    finishRequest(id, new Error('Request cancelled'));
+    return response;
+  }
   request.signal?.addEventListener('abort', abort, { once: true });
   (async () => {
     const headers = new Headers(request.headers);
     headers.delete('acde-window');
     headers.delete('acde-document');
-    await send({ type: 'request', id, method: request.method, path: url.pathname + url.search, headers: [...headers] });
+    await send({ type: 'request', id, method: request.method, path: url.pathname + url.search, headers: [...headers] }, undefined, isActive);
+    if (!isActive()) return;
     if (request.body) {
-      const reader = request.body.getReader();
-      for (;;) {
+      reader = request.body.getReader();
+      while (isActive()) {
         const { value, done } = await reader.read();
-        if (done) break;
-        for (let pos = 0; pos < value.length; pos += chunkSize) await send({ type: 'body', id }, value.subarray(pos, pos + chunkSize));
+        if (!isActive()) return;
+        if (done) {
+          uploadDone = true;
+          reader.releaseLock();
+          reader = undefined;
+          break;
+        }
+        for (let pos = 0; pos < value.length && isActive(); pos += chunkSize) {
+          await send({ type: 'body', id }, value.subarray(pos, pos + chunkSize), isActive);
+        }
       }
     }
-    await send({ type: 'end', id });
-  })().catch(error => { pending.delete(id); item.reject(error); });
+    if (isActive()) await send({ type: 'end', id }, undefined, isActive);
+  })().catch(item.cancel);
   return response;
 }
 async function retry() {
@@ -143,6 +175,7 @@ export default {
   async shutdown() {
     if (!worker) return;
     generation++;
+    interruptRequests('WeKan worker stopped');
     await worker.closeStdin().catch(() => {});
     // The host grants three seconds before it reaps the worker's whole process tree.
     let timer;

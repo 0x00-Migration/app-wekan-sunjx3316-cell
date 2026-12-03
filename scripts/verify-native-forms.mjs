@@ -4,8 +4,9 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { configureNativePair, verifyNativePair } from './native-pair-fixture.mjs'
 
-// Usage: node verify-native-forms.mjs <unpacked-WeKan-package> [evidence-directory]
+// Usage: node verify-native-forms.mjs <unpacked-WeKan-package> [evidence-directory] [--pair]
 // The default command is acdev runtime. On Windows set ACDE_BINARY to acde.exe.
 const source = path.resolve(process.argv[2] || '.acde')
 const evidence = path.resolve(process.argv[3] || 'wekan-native-results')
@@ -61,17 +62,25 @@ if (!env.XDG_RUNTIME_DIR) {
 }
 const seconds = Number(process.env.WEKAN_NATIVE_SECONDS || 270)
 assert.ok(Number.isInteger(seconds) && seconds > 45, 'WEKAN_NATIVE_SECONDS must exceed 45')
-for (const [name, expected] of [
+const cases = [
   ['create',['registered using original form','registered native action handlers','created and opened named board']],
   ['reopen',['reopened saved board']]
-]) {
+]
+if (process.argv.slice(4).includes('--pair')) cases.push(['pair',[]])
+for (const [name, expected] of cases) {
+  let target = ['app', pkg]
+  if (name === 'pair') {
+    const desktop = await configureNativePair(pkg, backend, testEntry)
+    env.ACDE_PATH = pkg
+    target = ['desktop', desktop]
+  }
   const image = path.join(evidence, name + '.png')
-  const child = spawn(runtime, [...runtimeArgs,'app',pkg,'--seconds',String(seconds),'--shot',image,
+  const child = spawn(runtime, [...runtimeArgs,...target,'--seconds',String(seconds),'--shot',image,
     '--shot-after',String((seconds - 8) * 1000)], {env,windowsHide:true,stdio:['ignore','pipe','pipe']})
   const markers = []
   for (const stream of [child.stdout,child.stderr]) {
     createInterface({input:stream}).on('line', line => {
-      const offset = line.indexOf('WEKAN_FORM_')
+      const offset = line.search(/WEKAN_FORM_|WK_PAIR/)
       if (offset === -1) return
       const entry = line.slice(offset)
       markers.push(entry)
@@ -84,6 +93,7 @@ for (const [name, expected] of [
   })
   await writeFile(path.join(evidence,name + '.txt'), markers.join('\n') + '\n')
   assert.equal(exit,0,name + ' process exit')
+  if (name === 'pair') verifyNativePair(markers)
   for (const assertion of expected)
     assert.ok(markers.includes('WEKAN_FORM_CHECK ' + assertion), name + ': ' + assertion)
   assert.ok(!markers.some(item=>item.startsWith('WEKAN_FORM_CHECK failed')),name + ': no UI timeout')

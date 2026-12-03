@@ -3,7 +3,7 @@
   "type": "app",
   "id": "wekan",
   "label": "WeKan",
-  "icon": "cards",
+  "icon": "dopame-cards",
   "entry": "/",
   "multiple": true,
   "size": [
