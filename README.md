@@ -29,7 +29,7 @@ acdev runtime app "$(pwd)/.acde"
 | Linux x64、acdev 2.0.7、正式安装包 | CI 解开成品存档，真正启动 Dopame 原生宿主，并对截图识别出原版登录表单。 |
 | 同一 Linux 成品的后端和原生服务、Chromium 双窗口 | 从原版界面注册，建板、建列、建卡，第二窗借助 SockJS 在无刷新的情况下显示新卡与跨列拖动。刷新后保留位置。创建标签、选到期日、填写检查清单和评论、上传图片，标签筛选能隐藏对照卡。63,154 字节的 PNG 在页面解码成功，下载与输入的 SHA-256 完全一致。 |
 | Windows x64、acdev 2.0.7 | 官方 Windows 宿主用独立测试包操作原版注册表单、新建中文看板；关闭宿主、使用同一份数据启动后，原版看板列表显示已创建的看板。 |
-| Windows x64、Dopame 双窗口 | 用独立测试包在桌面打开两个原生窄窗口。两窗打开同一块看板，第一窗创建列表，第二窗自动收到。两窗分别展开列表后，第一窗新建的中文卡片也实时出现在第二窗。[截图](docs/evidence/windows-native-pair.png) · [带窗口编号的宿主日志](docs/evidence/windows-native-pair.txt) |
+| Windows x64、Dopame 双窗口 | 用独立测试包在桌面打开两个原生窄窗口。两窗打开同一块看板，第一窗创建列表，第二窗自动收到。两窗分别展开列表后，第一窗新建的中文卡片实时出现在第二窗，两边均加载了列表标题所需的离线汉字字体。[截图](docs/evidence/windows-native-pair.png) · [带窗口编号的宿主日志](docs/evidence/windows-native-pair.txt) |
 
 [两轮绿色构建及验收](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/runs/47039524776) · [第一轮数据](docs/evidence/round-1796274325810r1.json) · [第二轮数据](docs/evidence/round-1796274441126r2.json) · [Linux 浏览器看板](docs/evidence/linux-browser-board.png) · [Windows 原生注册](docs/evidence/windows-native-registration.png) · [Windows 原生重开](docs/evidence/windows-native-reopened-board.png)
 
