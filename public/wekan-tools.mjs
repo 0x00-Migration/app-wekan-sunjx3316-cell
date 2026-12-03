@@ -323,5 +323,41 @@ if (opener) {
       }
     }`;
   document.head.appendChild(cardPopupStyle);
+  traceNativeChecklist();
 }
 placeAddListButton();
+
+// Temporary diagnostic for the official November 22 guest.
+function traceNativeChecklist() {
+  const openerSelector = '.card-details :is(.add-checklist-top,.add-checklist,.add-checklist-item).js-open-inlined-form';
+  const formSelector = 'form:is(.js-add-checklist,.js-add-checklist-item)';
+  const log = state => console.info('WEKAN_CHECKLIST_PROBE ' + JSON.stringify(state));
+  let card, wrapper;
+  document.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const opener = event.target.closest(openerSelector);
+    const closer = event.target.closest('.card-checklists .js-close-inlined-form');
+    if (!opener && !closer) return;
+    if (opener) {
+      card = opener.closest('.card-details');
+      wrapper = opener.closest('.js-inlined-form-wrapper');
+      for (const delay of [80, 425]) {
+        setTimeout(() => log({
+          kind: 'view', delay, open: Boolean(wrapper?.querySelector(formSelector)),
+          openInCard: card?.querySelectorAll(formSelector).length ?? 0,
+          focus: Boolean(wrapper?.contains(document.activeElement))
+        }), delay);
+      }
+    }
+    log({kind: 'input', target: event.target.tagName, action: opener ? 'open' : 'close', trusted: event.isTrusted});
+  }, true);
+  new MutationObserver(records => {
+    for (const record of records) {
+      if (!card?.contains(record.target)) continue;
+      const hasForm = node => node instanceof Element &&
+        (node.matches(formSelector) || Boolean(node.querySelector(formSelector)));
+      if ([...record.addedNodes].some(hasForm)) log({kind: 'form', action: 'mounted'});
+      if ([...record.removedNodes].some(hasForm)) log({kind: 'form', action: 'removed'});
+    }
+  }).observe(document.body, {childList: true, subtree: true});
+}
