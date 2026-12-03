@@ -23,12 +23,16 @@ const assets = [
 ];
 const runtime = join(root, 'workers', 'release');
 const stamp = JSON.stringify({platform, commit, assets}, null, 2);
+const repackScript = join(root, 'scripts', 'repack.py');
+const repackSHA256 = await digest(repackScript);
 const current = await readFile(join(runtime, 'upstream.json'), 'utf8').then(JSON.parse).catch(() => null);
-if (current?.sources === stamp && await digest(join(runtime,'wekan.tar.gz')) === current.payloadSHA256) {
+if (current?.sources === stamp && current.repackSHA256 === repackSHA256 &&
+    await digest(join(runtime,'wekan.tar.gz')) === current.payloadSHA256) {
   console.log('Pinned WeKan runtime is ready.');
   process.exit(0);
 }
-if (current !== null) throw new Error('A different runtime is already staged. Use a fresh checkout for this platform.');
+if (current !== null && current.sources !== stamp)
+  throw new Error('A different runtime is already staged. Use a fresh checkout for this platform.');
 const cache = resolve(process.env.WEKAN_DOWNLOAD_CACHE || join(root, '.asset-cache'));
 await mkdir(cache, { recursive: true });
 
@@ -64,7 +68,7 @@ try {
   const archive = join(stage,'wekan.tar.gz');
   const python = process.env.WEKAN_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
   const args = python === 'py' ? ['-3'] : [];
-  const packed = spawnSync(python,[...args,join(root,'scripts','repack.py'),zip,stage,bun,commit],{stdio:'inherit'});
+  const packed = spawnSync(python,[...args,repackScript,zip,stage,bun,commit],{stdio:'inherit'});
   if (packed.error || packed.status !== 0) throw packed.error || new Error('Archiving WeKan failed');
   const payloadSHA256 = await digest(archive);
   await copyFile(db, join(stage, windows ? 'ferretdb.exe' : 'ferretdb'));
@@ -72,8 +76,20 @@ try {
     await chmod(join(stage, 'ferretdb'), 0o755);
     await chmod(join(stage, bun), 0o755);
   }
-  await writeFile(join(stage, 'upstream.json'), JSON.stringify({sources:stamp,commit,payloadSHA256},null,2));
-  await rename(stage, runtime);
+  await writeFile(join(stage, 'upstream.json'), JSON.stringify({sources:stamp,repackSHA256,commit,payloadSHA256},null,2));
+  if (current === null) {
+    await rename(stage, runtime);
+  } else {
+    const previous = stage + '-previous';
+    await rename(runtime, previous);
+    try {
+      await rename(stage, runtime);
+    } catch (error) {
+      await rename(previous, runtime);
+      throw error;
+    }
+    await rm(previous, {recursive:true,force:true});
+  }
   console.log('Prepared WeKan v13.37 and FerretDB v1.117.0 (' + platform + '-x64).');
 } finally {
   await rm(stage, { recursive: true, force: true });

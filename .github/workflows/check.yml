@@ -36,6 +36,7 @@ jobs:
       - run: node scripts/verify-native-board-window.mjs
         env:
           CHROME_BIN: /usr/bin/google-chrome
+      - run: python3 -B scripts/verify-checklist-repack.py
       - run: node scripts/prepare.mjs
       - run: workers/release/bun --no-install scripts/verify-install.mjs
       - run: workers/release/bun --no-install scripts/verify-startup-cancel.mjs
