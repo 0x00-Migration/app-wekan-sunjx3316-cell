@@ -48,11 +48,8 @@ export default {
 };`
 await writeFile(path.join(path.dirname(backend), testEntry), wrapper)
 app.backend.entry = path.posix.join(path.posix.dirname(route), testEntry)
-const originalId = app.id
-app.id = 'wekan-form-qa-' + process.pid
-manifest.name = app.id
-const remapped = JSON.stringify(manifest).replaceAll('/app/' + originalId + '/', '/app/' + app.id + '/')
-await writeFile(manifestFile, remapped)
+// Keep the shipped app ID for self-open while the temporary XDG folders isolate state.
+await writeFile(manifestFile, JSON.stringify(manifest))
 
 const env = { ...process.env, ACDE_HEADLESS:'1', XDG_DATA_HOME:path.join(working,'data'),
   XDG_CONFIG_HOME:path.join(working,'config'), XDG_CACHE_HOME:path.join(working,'cache') }
@@ -89,7 +86,7 @@ for (const [name, expected] of cases) {
   for (const stream of [child.stdout,child.stderr]) {
     createInterface({input:stream}).on('line', line => {
       log.write(line + '\n')
-      const offset = line.search(/WEKAN_FORM_|WK_PAIR/)
+      const offset = line.search(/WEKAN_FORM_|WK_PAIR|WeKan could not open the board window/)
       if (offset === -1) return
       const entry = line.slice(offset)
       markers.push(entry)
