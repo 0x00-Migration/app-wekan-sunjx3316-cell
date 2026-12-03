@@ -4,7 +4,7 @@ import path from 'node:path'
 
 // This wrapper is installed only in the disposable package. It synchronizes
 // the windows and gives the fixture names. All edits go through the WeKan UI.
-function pairedBackend(app, script) {
+function pairedBackend(app, scriptPath) {
   const roles = new Map()
   const ready = new Set()
   const run = Date.now().toString(36)
@@ -19,9 +19,6 @@ function pairedBackend(app, script) {
         return Response.json({role:roles.get(id), both:ready.size === 2,
           list:'协作列 ' + run, card:'共同卡片 ' + run})
       }
-      if (url.pathname === '/__review/native-pair.js') {
-        return new Response(script, {headers:{'content-type':'text/javascript; charset=utf-8'}})
-      }
       const reply = await app.fetch(request)
       if (request.method !== 'GET' || reply.status !== 200 ||
           !reply.headers.get('content-type')?.includes('text/html')) return reply
@@ -29,22 +26,28 @@ function pairedBackend(app, script) {
       const headers = new Headers(reply.headers)
       headers.delete('content-length')
       const body = html.includes('/__wekan/status') ? html : html.replace(/<\/body>/i,
-        '<script type="module" src="/__review/native-pair.js"></script></body>')
+        `<script type="module" src="${scriptPath}"></script></body>`)
       return new Response(body, {status:reply.status, headers})
     }
   }
 }
 
 export async function configureNativePair(pkg, backend, testEntry) {
-  const probe = await readFile(new URL('./native-board-pair.mjs', import.meta.url), 'utf8')
-  const source = 'import app from ' + JSON.stringify('./' + path.basename(backend)) + '\n' +
-    'export default (' + pairedBackend.toString() + ')(app, ' + JSON.stringify(probe) + ')\n'
-  await writeFile(path.join(path.dirname(backend), testEntry), source)
   const manifestFile = path.join(pkg, 'package.json')
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'))
   const app = manifest.acde.apps[0]
   assert.equal(app.multiple, true, 'The installed WeKan manifest allows multiple windows')
   assert.equal(app.backend.lifetime, 'app', 'The installed backend is shared by the windows')
+  const appAsset = manifest.acde.assets['/app/' + app.id + '/']?.[0]
+  assert.ok(appAsset, 'The copied package has a local app asset directory')
+  const assetDir = path.resolve(pkg, appAsset)
+  assert.ok(assetDir.startsWith(pkg + path.sep), 'The test asset must belong to the copied package')
+  const probeName = '__review-native-pair.mjs'
+  const probe = await readFile(new URL('./native-board-pair.mjs', import.meta.url))
+  await writeFile(path.join(assetDir, probeName), probe)
+  const source = 'import app from ' + JSON.stringify('./' + path.basename(backend)) + '\n' +
+    'export default (' + pairedBackend.toString() + ')(app, ' + JSON.stringify('/' + probeName) + ')\n'
+  await writeFile(path.join(path.dirname(backend), testEntry), source)
   const id = 'wekan-pair-qa-' + process.pid
   const dir = 'native-pair-desktop'
   manifest.acde.desktops = [{id, name:'WeKan native collaboration test', entry:dir + '/index.html'}]
