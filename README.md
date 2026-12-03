@@ -30,7 +30,7 @@
 
 ## 开发预检（Q7）
 
-`acdev check` 和 `acdev build` 用于开发预检。当前 CI 在 GitHub Ubuntu 24.04 上使用校验过的官方 acdev 1.2.3，覆盖成品原生启动、原生双窗和浏览器两轮预检。赛事 FAQ 推荐 2.0.7。此前尝试获取 2.0.7 的公开 Linux 下载资产时收到 HTTP 404。[赛事规则与 FAQ](https://0x00.community/zh-CN/events/star-hunter/)
+赛事 FAQ Q15 统一使用 acdev 1.2.3 稳定版。当前 CI 在 GitHub Ubuntu 24.04 上使用校验过的官方 1.2.3 CLI 和原生运行时，覆盖成品原生启动、原生双窗和浏览器两轮预检。`acdev check` 和 `acdev build` 也在同一版工具上执行。[赛事规则与 FAQ](https://0x00.community/zh-CN/events/star-hunter/)
 
 | 历史预检环境 | 已验证的行为 |
 | --- | --- |
