@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { cp, mkdtemp, mkdir, readFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -86,13 +86,19 @@ for(let index=1;index<=2;index++) {
         await cp(join(data,folder),join(reopenDirectory,folder),{recursive:true});
     }
     app=await start(reopenDirectory);
+    let recoveredDatabase = false;
     if (index===2 && process.platform==='linux') {
       await recover(app);
+      recoveredDatabase = true;
       console.log('Recovered from the private database stopping, using the same app data.');
     }
     await acceptance(app,run,'reopen');
-    const report=JSON.parse(await readFile(join(results,'round-'+run+'.json'),'utf8'));
-    assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart,true);
+    const reportPath = join(results,'round-'+run+'.json');
+    const report = JSON.parse(await readFile(reportPath,'utf8'));
+    assert.equal(report.liveDrag && report.cardDetails && report.labelFilter && report.afterRestart && report.passwordLogin,true);
+    report.reopenMode = index === 2 ? 'cold-backup-in-new-directory' : 'original-directory';
+    report.recoveredDatabase = recoveredDatabase;
+    await writeFile(reportPath,JSON.stringify(report,null,2)+'\n');
     if (index === 2) console.log('Cold backup restored in a new directory, with the original account, board and attachment bytes.');
     console.log('Round '+index+' passed, including password login and file bytes after service restart.');
   } finally { await stop(app); }

@@ -59,14 +59,14 @@ jobs:
           tesseract test-results/linux-host.png stdout >test-results/native-screen.txt
           cat test-results/native-screen.txt
           grep -Ei 'Sign In|Username or email|Register' test-results/native-screen.txt
-      - name: Run two offline two-window scenarios, restart each private database
+      - name: Run offline scenarios, verify restart and restore a cold backup
         env:
           CHROME_BIN: /usr/bin/google-chrome
         run: node scripts/rounds.mjs "$RUNNER_TEMP/wekan-install/.acde"
-      - name: Use the original registration form and reopen a named board in the native renderer
+      - name: Register, reopen a named board and sync a card across two native windows
         env:
           WEKAN_NATIVE_SECONDS: 185
-        run: xvfb-run -a node scripts/verify-native-forms.mjs "$RUNNER_TEMP/wekan-install/.acde" "$PWD/test-results/native-forms"
+        run: xvfb-run -a node scripts/verify-native-forms.mjs "$RUNNER_TEMP/wekan-install/.acde" "$PWD/test-results/native-forms" --pair
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
