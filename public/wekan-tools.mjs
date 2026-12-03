@@ -305,5 +305,64 @@ if (opener) {
   const { window: host } = await import('acde:window');
   host.on('request', followBoardRequest);
   addBoardWindowButton(opener.open);
+  traceNativeCardPopups();
 }
 placeAddListButton();
+
+// Temporary diagnostic for the official November 22 guest.
+function traceNativeCardPopups() {
+  const openers = [
+    ['cardLabelsPopup', '.card-details .js-add-labels'],
+    ['editCardDueDatePopup', '.card-details .js-due-date, .card-details .js-edit-date.due-date'],
+    ['cardAttachmentsPopup', '.card-details .js-add-attachment'],
+    ['cardDetailsActionsPopup', '.card-details .js-open-card-details-menu'],
+    ['createLabelPopup', '.js-pop-over .js-add-label']
+  ];
+  const knownNames = new Set(['cardDetailsPopup', ...openers.map(([name]) => name)]);
+  const log = state => console.info('WEKAN_POPUP_PROBE ' + JSON.stringify(state));
+  const trace = event => {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    for (const [name, selector] of openers) {
+      const trigger = event.target.closest(selector);
+      if (!trigger) continue;
+      log({
+        kind: 'input', name, type: event.type, target: event.target.tagName,
+        trusted: event.isTrusted, active: trigger.classList.contains('is-active')
+      });
+      if (event.type === 'click') {
+        for (const delay of [90, 450]) {
+          setTimeout(() => {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            const popups = [...document.querySelectorAll('.pop-over')].map(popup => {
+              const name = popup.getAttribute('data-popup');
+              const box = popup.getBoundingClientRect();
+              const style = getComputedStyle(popup);
+              const left = Math.max(0, box.left), right = Math.min(width, box.right);
+              const top = Math.max(0, box.top), bottom = Math.min(height, box.bottom);
+              const hit = right > left && bottom > top && typeof document.elementFromPoint === 'function'
+                ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+                : null;
+              return {
+                name: knownNames.has(name) ? name : 'other',
+                rect: [box.left, box.top, box.width, box.height],
+                inlinePosition: [popup.style.left, popup.style.top],
+                style: [style.position, style.zIndex, style.display, style.visibility, style.opacity],
+                children: popup.childElementCount,
+                contentChildren: [...popup.querySelectorAll('.content-container > .content')]
+                  .map(content => content.childElementCount),
+                hit: hit ? [hit.tagName, popup.contains(hit), Boolean(hit.closest('.card-details'))] : null
+              };
+            });
+            log({
+              kind: 'render', name, delay, width, height, active: trigger.classList.contains('is-active'),
+              triggerFocus: trigger === document.activeElement, popups
+            });
+          }, delay);
+        }
+      }
+      break;
+    }
+  };
+  for (const type of ['pointerdown', 'mousedown', 'click']) document.addEventListener(type, trace, true);
+}
