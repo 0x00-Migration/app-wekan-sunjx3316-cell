@@ -69,6 +69,38 @@ async function verifySaved(state, id) {
   await savedLabel.waitFor();
   await savedTheme(a).waitFor();
 }
+async function dragCard(page, card, targetList) {
+  await card.scrollIntoViewIfNeeded();
+  const handle = card.locator('.handle:visible').first();
+  const source = await (await handle.count() ? handle : card.locator('.minicard-title-text:visible').first()).boundingBox();
+  const targetCards = targetList.locator('.js-minicards');
+  const control = await targetCards.locator('.js-minicard').last().boundingBox();
+  const composer = await targetCards.locator('.js-card-composer:visible').last().boundingBox();
+  const container = await targetCards.boundingBox();
+  assert.ok(source && control && composer && container, 'Expected both cards and the destination list body');
+
+  const start = { x:source.x+source.width/2, y:source.y+source.height/2 };
+  const gapStart = control.y+control.height;
+  const gapEnd = Math.min(composer.y,container.y+container.height);
+  assert.ok(gapEnd>gapStart,'Expected a drop gap below the destination card');
+  const drop = { x:container.x+container.width/2, y:(gapStart+gapEnd)/2 };
+  assert.ok(await targetCards.evaluate((node, point) => {
+    const hit = document.elementFromPoint(point.x,point.y);
+    return node.contains(hit) && !hit.closest('.js-minicard');
+  },drop),'The drop point must hit the destination list below the existing card');
+
+  await page.mouse.move(start.x,start.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(start.x,start.y+12,{steps:6});
+    await page.locator('.board-canvas .ui-sortable-helper').waitFor({timeout:5000});
+    await page.mouse.move(drop.x,drop.y,{steps:28});
+    await targetCards.locator('.minicard-wrapper.placeholder:not(.card-drop-preview)').waitFor({timeout:5000});
+  } finally {
+    await page.mouse.up();
+  }
+  return drop.x>start.x ? 'right' : 'left';
+}
 async function exerciseBoard(boardURL) {
   step = 'create lists and a comparison card';
   async function addList(name) {
@@ -103,25 +135,16 @@ async function exerciseBoard(boardURL) {
   await addCard(todo,subject);
   await list(b,todo).locator('.js-minicard',{hasText:subject}).waitFor({timeout:30000});
   results.liveCreate = true;
-  const card = list(a,todo).locator('.js-minicard',{hasText:subject});
-  const handle = card.locator('.handle:visible').first();
-  const from = await (await handle.count() ? handle : card.locator('.minicard-title-text:visible').first()).boundingBox();
-  const to = await list(a,done).locator('.js-minicard').first().boundingBox();
-  assert.ok(from && to);
-  const sx = from.x + from.width/2, sy = from.y + from.height/2;
-  const tx = to.x + to.width/2, ty = to.y + to.height - 6;
-  await a.mouse.move(sx,sy);
-  await a.mouse.down();
-  await a.mouse.move(sx,sy+12,{steps:5});
-  for (let n = 1; n <= 16; n++) {
-    await a.mouse.move(sx + (tx-sx)*n/16,sy + (ty-sy)*n/16,{steps:2});
-    await a.waitForTimeout(18);
-  }
-  await a.mouse.move(tx,ty+2,{steps:3});
-  await a.waitForTimeout(90);
-  await a.mouse.up();
-  await list(b,done).locator('.js-minicard',{hasText:subject}).waitFor({timeout:30000});
-  assert.equal(await list(b,todo).locator('.js-minicard',{hasText:subject}).count(),0);
+  const subjectIn = (page, name) => list(page,name)
+    .locator('.js-minicard:not(.placeholder,.ui-sortable-helper)',{hasText:subject});
+  step = 'drag the new card into the destination list';
+  results.dragDirection = await dragCard(a,subjectIn(a,todo),list(a,done));
+  step = 'verify the move in the dragging window';
+  await subjectIn(a,done).waitFor({timeout:30000});
+  await subjectIn(a,todo).waitFor({state:'detached',timeout:30000});
+  step = 'verify the move in the observing window';
+  await subjectIn(b,done).waitFor({timeout:30000});
+  await subjectIn(b,todo).waitFor({state:'detached',timeout:30000});
   results.liveDrag = true;
   results.polls = polls;
   assert.ok(polls > 0,'Second window must receive real SockJS requests');
