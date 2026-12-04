@@ -74,19 +74,16 @@ async function dragCard(page, card, targetList) {
   const handle = card.locator('.handle:visible').first();
   const source = await (await handle.count() ? handle : card.locator('.minicard-title-text:visible').first()).boundingBox();
   const targetCards = targetList.locator('.js-minicards');
-  const control = await targetCards.locator('.js-minicard').last().boundingBox();
   const composer = await targetCards.locator('.js-card-composer:visible').last().boundingBox();
-  const container = await targetCards.boundingBox();
-  assert.ok(source && control && composer && container, 'Expected both cards and the destination list body');
+  assert.ok(source && composer, 'Expected the source card and the destination add-card control');
 
   const start = { x:source.x+source.width/2, y:source.y+source.height/2 };
-  const gapStart = control.y+control.height;
-  const gapEnd = Math.min(composer.y,container.y+container.height);
-  assert.ok(gapEnd>gapStart,'Expected a drop gap below the destination card');
-  const drop = { x:container.x+container.width/2, y:(gapStart+gapEnd)/2 };
+  // The original add-card control sits inside the sortable list directly
+  // below the existing card. Its top edge is reachable even without a gap.
+  const drop = { x:composer.x+composer.width/2, y:composer.y+Math.min(6,composer.height/2) };
   assert.ok(await targetCards.evaluate((node, point) => {
     const hit = document.elementFromPoint(point.x,point.y);
-    return node.contains(hit) && !hit.closest('.js-minicard');
+    return hit && node.contains(hit) && !hit.closest('.js-minicard');
   },drop),'The drop point must hit the destination list below the existing card');
 
   await page.mouse.move(start.x,start.y);
