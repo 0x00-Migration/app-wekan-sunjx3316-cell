@@ -40,7 +40,7 @@ function isReady(target) {
 export async function startServices(dataDir, origin, signal, report = () => {}) {
   const data = resolve(dataDir);
   for (const folder of ['state', 'sqlite', 'attachments']) await mkdir(join(data, folder), { recursive: true, mode: 0o700 });
-  const bundle = await install(runtime, data, report);
+  const bundle = await install(runtime, data, report, signal);
   const socketDir = await mkdtemp(join(tmpdir(), 'wekan-'));
   const db = await endpoint(socketDir, 'db');
   const app = await endpoint(socketDir, 'app');

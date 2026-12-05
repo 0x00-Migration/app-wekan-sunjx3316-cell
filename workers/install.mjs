@@ -1,6 +1,88 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+
+function ensureInstallActive(signal) {
+  if (signal?.aborted) throw new Error('Startup cancelled');
+}
+
+function extractWithTar(tar, fd, stage, signal) {
+  // The build accepts only regular files and directories in this checksum-verified archive.
+  const env = { ...process.env };
+  delete env.TAR_OPTIONS;
+  delete env.GZIP;
+  return new Promise((resolve, reject) => {
+    const child = spawn(tar, ['-xzf', '-', '-C', stage, '--no-same-owner', '--no-same-permissions'], {
+      env, stdio: [fd, 'ignore', 'inherit'],
+    });
+    const cancel = () => child.kill();
+    signal?.addEventListener('abort', cancel, { once: true });
+    child.once('error', error => {
+      signal?.removeEventListener('abort', cancel);
+      if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) resolve(false);
+      else reject(error);
+    });
+    child.once('close', code => {
+      signal?.removeEventListener('abort', cancel);
+      if (signal?.aborted) reject(new Error('Startup cancelled'));
+      else resolve(code === 0);
+    });
+  });
+}
+
+async function unpack(path, stage, expected, report, signal) {
+  await report('verify');
+  ensureInstallActive(signal);
+  const file = await open(path, 'r');
+  const damaged = () => new Error('Packaged WeKan archive is damaged. Reinstall the application.');
+  try {
+    const before = await file.stat({ bigint: true });
+    const checkUnchanged = async () => {
+      const now = await file.stat({ bigint: true });
+      if (now.size !== before.size || now.mtimeNs !== before.mtimeNs || now.ctimeNs !== before.ctimeNs)
+        throw damaged();
+    };
+    const tar = process.platform === 'linux' ? Bun.which('tar') : null;
+    const hash = createHash('sha256');
+    let bytes;
+    if (tar) {
+      // Positional reads preserve offset zero for tar, which inherits the same open file.
+      const block = Buffer.allocUnsafe(1024 * 1024);
+      let position = 0;
+      for (;;) {
+        ensureInstallActive(signal);
+        const { bytesRead } = await file.read(block, 0, block.length, position);
+        if (bytesRead === 0) break;
+        hash.update(block.subarray(0, bytesRead));
+        position += bytesRead;
+      }
+    } else {
+      bytes = await file.readFile();
+      hash.update(bytes);
+    }
+    if (hash.digest('hex') !== expected) throw damaged();
+
+    await report('extract');
+    await checkUnchanged();
+    ensureInstallActive(signal);
+    if (!tar || !await extractWithTar(tar, file.fd, stage, signal)) {
+      ensureInstallActive(signal);
+      if (!bytes) {
+        // A restricted host may start tar but deny its gzip subprocess. Discard any partial output.
+        await checkUnchanged();
+        await rm(stage,{recursive:true,force:true});
+        await mkdir(stage,{mode:0o700});
+        bytes = await readFile(path);
+        if (createHash('sha256').update(bytes).digest('hex') !== expected) throw damaged();
+      }
+      await new Bun.Archive(bytes).extract(stage);
+    }
+    await checkUnchanged();
+  } finally {
+    await file.close();
+  }
+}
 
 async function ready(bundle, commit) {
   try {
@@ -21,7 +103,7 @@ async function discardInterrupted(cache) {
     }
   }
 }
-export async function install(runtime, data, report = () => {}) {
+export async function install(runtime, data, report = () => {}, signal) {
   const {commit,payloadSHA256} = JSON.parse(await readFile(join(runtime,'upstream.json'),'utf8'));
   if (!/^[0-9a-f]{64}$/.test(payloadSHA256)) throw new Error('Invalid packaged WeKan checksum');
   const windows = process.platform === 'win32';
@@ -47,14 +129,10 @@ export async function install(runtime, data, report = () => {}) {
   await discardInterrupted(cache);
   const stage = await mkdtemp(join(cache,'.extract-'+process.pid+'-'));
   try {
-    await report('verify');
-    const bytes = await Bun.file(join(runtime,'wekan.tar.gz')).bytes();
-    if (createHash('sha256').update(bytes).digest('hex') !== payloadSHA256)
-      throw new Error('Packaged WeKan archive is damaged. Reinstall the application.');
-    await report('extract');
-    await new Bun.Archive(bytes).extract(stage);
+    await unpack(join(runtime,'wekan.tar.gz'),stage,payloadSHA256,report,signal);
     if (!await ready(join(stage,'bundle'),commit)) throw new Error('WeKan archive is incomplete.');
     if (windows) await writeFile(join(stage,'.payload'),payloadSHA256);
+    ensureInstallActive(signal);
     try { await rename(stage,target); }
     catch (error) {
       // A second window or process may have completed the same immutable install.
