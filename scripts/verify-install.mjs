@@ -52,7 +52,7 @@ try {
     const path = process.env.PATH;
     try {
       process.env.PATH = tools;
-      assert.equal(Bun.which('tar'),tar);
+      assert.equal(Bun.which('tar',{PATH:process.env.PATH}),tar);
       const restored = await install(release,join(fixture,'fallback'));
       assert.equal(await readFile(join(restored,'index.mjs'),'utf8'),'export {}');
       await assert.rejects(readFile(join(restored,'..','unexpected.txt')),{code:'ENOENT'});

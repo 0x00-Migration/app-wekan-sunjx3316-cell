@@ -43,7 +43,7 @@ async function unpack(path, stage, expected, report, signal) {
       if (now.size !== before.size || now.mtimeNs !== before.mtimeNs || now.ctimeNs !== before.ctimeNs)
         throw damaged();
     };
-    const tar = process.platform === 'linux' ? Bun.which('tar') : null;
+    const tar = process.platform === 'linux' ? Bun.which('tar', { PATH: process.env.PATH ?? '' }) : null;
     const hash = createHash('sha256');
     let bytes;
     if (tar) {
