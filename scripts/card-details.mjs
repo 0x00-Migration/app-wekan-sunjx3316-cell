@@ -81,18 +81,37 @@ export async function details(page, state, run) {
   state.cardDetails = true;
   await page.goto(state.boardURL);
   await minicard(page,'Control '+run).waitFor();
-  await page.locator('.js-open-filter-view:visible').first().click();
-  const label = page.locator('.js-toggle-label-filter:visible').filter({hasText:mark});
-  await label.click();
-  await minicard(page,'Control '+run).waitFor({state:'hidden'});
-  await minicard(page,'Review '+run).waitFor();
-  state.labelFilter = true;
-  await label.click();
-  await minicard(page,'Review '+run).waitFor({state:'hidden'});
-  await minicard(page,'Control '+run).waitFor();
-  await label.click();
-  await minicard(page,'Review '+run).waitFor();
-  await minicard(page,'Control '+run).waitFor();
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({width:1280,height:640});
+    await page.locator('.js-open-filter-view:visible').first().click();
+    const label = page.locator('.js-toggle-label-filter:visible').filter({hasText:mark});
+    const panel = page.locator('.board-sidebar.is-open .sidebar-content');
+    const bounds = await panel.boundingBox();
+    assert.ok(bounds, 'Label filter panel is visible in a short window');
+    await page.mouse.move(Math.round(bounds.x + bounds.width - 12), Math.round(bounds.y + bounds.height / 2));
+    const hit = () => label.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.left + 24, rect.top + rect.height / 2));
+    });
+    for (let attempt = 0; attempt < 8 && !await hit(); attempt++) {
+      await page.mouse.wheel(0,280);
+      await page.waitForTimeout(120);
+    }
+    assert.ok(await hit(), 'The original label checkbox can be reached by scrolling in a short window');
+    await label.click();
+    await minicard(page,'Control '+run).waitFor({state:'hidden'});
+    await minicard(page,'Review '+run).waitFor();
+    state.labelFilter = true;
+    await label.click();
+    await minicard(page,'Review '+run).waitFor({state:'hidden'});
+    await minicard(page,'Control '+run).waitFor();
+    await label.click();
+    await minicard(page,'Review '+run).waitFor();
+    await minicard(page,'Control '+run).waitFor();
+  } finally {
+    await page.setViewportSize(viewport);
+  }
 }
 export async function concurrentComments(a, b, state, run) {
   async function open(page) {
