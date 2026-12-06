@@ -12,7 +12,8 @@ const cardIconControls = [
   'a.add-checklist-top', 'a.add-checklist', 'a.add-checklist-item'
 ].map(selector => '.card-details ' + selector).join(',');
 const controls = [
-  '.js-add-board > a', addListLinks, '.js-card-composer', compactList,
+  '.js-add-board > a', '.js-open-header-member-menu', '.js-pop-over[data-popup="memberMenuPopup"] a.js-logout',
+  addListLinks, '.js-card-composer', compactList,
   '.js-add-attachment', '.js-open-filter-view', '.js-add-labels', '.js-due-date', '.js-close-card-details',
   cardIconControls
 ].join(',');

@@ -56,19 +56,46 @@ async function register(page, name, secret) {
 async function checkShortAccountForm(page) {
   await page.setViewportSize({width:1280,height:640});
   const reset = page.getByRole('link',{name:/forgot.*password/i});
-  for (const control of [page.locator('#at-btn'),reset,page.locator('#at-signUp')]) {
-    assert.ok(await control.evaluate(element => {
+  const controls = [['Sign In',page.locator('#at-btn')],['Forgot password',reset],['Register',page.locator('#at-signUp')]];
+  // WeKan renders its language and registration links before the account
+  // settings subscription mounts the password, reset, and submit controls.
+  await page.locator('#at-field-password').waitFor({state:'visible',timeout:60000});
+  await Promise.all(controls.map(([,control])=>control.waitFor({state:'visible',timeout:60000})));
+  for (const [name,control] of controls) {
+    const geometry = await control.evaluate(element => {
       const rect = element.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > innerHeight) return false;
       const hit = document.elementFromPoint(rect.x + rect.width/2,rect.y + rect.height/2);
-      return hit === element || element.contains(hit);
-    }), 'A sign-in, password-reset or registration control is clipped at 1280 × 640');
+      return {top:rect.top,bottom:rect.bottom,view:innerHeight,hits:hit === element || element.contains(hit)};
+    });
+    assert.ok(geometry.top>=0 && geometry.bottom<=geometry.view && geometry.hits,
+      name + ' at 1280 × 640: ' + JSON.stringify(geometry));
   }
   await page.screenshot({path:output+'/short-account-form.png'});
   await reset.click();
   await page.locator('#at-field-email').waitFor();
   await page.goto(origin);
   await page.locator('#at-signUp').waitFor();
+}
+async function signIn(page) {
+  await page.locator('#at-field-username_and_email').fill(username);
+  await page.locator('#at-field-password').fill(password);
+  await page.locator('#at-btn').click();
+  await page.locator('.js-add-board:visible').first().waitFor({timeout:45000});
+}
+async function checkShortMemberMenu(page) {
+  await page.locator('.js-open-header-member-menu').press('Enter');
+  const menu = page.locator('.js-pop-over[data-popup="memberMenuPopup"]');
+  const logout = menu.getByRole('button', {name:/^(?:log|sign) out$/i});
+  await logout.waitFor();
+  assert.equal(await logout.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight &&
+      element.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2));
+  }),true,'The original logout action must be reachable before scrolling the member menu');
+  await page.screenshot({path:output+'/short-member-menu.png'});
+  await logout.press('Enter');
+  await page.locator('#at-field-password').waitFor({timeout:30000});
+  await signIn(page);
 }
 async function createBoard() {
   const addBoard = a.locator('.js-add-board:visible').first().getByRole('button');
@@ -188,14 +215,13 @@ try {
     await checkShortAccountForm(a);
     step = 'register the original account';
     await register(a, username, password);
+    step = 'sign out and sign back in from Member Settings at 1280 × 640';
+    await checkShortMemberMenu(a);
     await a.setViewportSize({width:1440,height:960});
     results.registration = true;
   } else {
     step = 'log in with the original account password';
-    await a.locator('#at-field-username_and_email').fill(username);
-    await a.locator('#at-field-password').fill(password);
-    await a.locator('#at-btn').click();
-    await a.locator('.js-add-board:visible').first().waitFor({timeout:45000});
+    await signIn(a);
     results.passwordLogin = true;
   }
   if (mode === 'create' || mode === 'repeat') {

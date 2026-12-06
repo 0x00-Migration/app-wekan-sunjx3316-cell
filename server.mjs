@@ -57,6 +57,38 @@ html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) 
   section.auth-layout[role="main"] > * { flex-shrink: 0; }
   .auth-bottom-space { height: 8px; }
 }
+@media (min-width: 801px) and (max-height: 820px) {
+  /* Keep the member menu's original session actions below one scrolling list. */
+  .pop-over[data-popup="memberMenuPopup"] {
+    height: min(600px, calc(100vh - 24px));
+    box-sizing: border-box;
+  }
+  .pop-over[data-popup="memberMenuPopup"] > .header { position: relative; }
+  .pop-over[data-popup="memberMenuPopup"] > .content-wrapper {
+    padding-top: 0;
+    overflow: hidden !important;
+  }
+  .pop-over[data-popup="memberMenuPopup"] .content-container {
+    height: 100%;
+    max-height: none;
+  }
+  .pop-over[data-popup="memberMenuPopup"] .content:not(.no-height) {
+    height: 100%;
+    display: flex !important;
+    flex-direction: column;
+    columns: auto;
+    overflow: hidden !important;
+  }
+  .pop-over[data-popup="memberMenuPopup"] .content > .pop-over-list:first-of-type {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .pop-over[data-popup="memberMenuPopup"] .content > hr,
+  .pop-over[data-popup="memberMenuPopup"] .content > hr + .pop-over-list {
+    flex: 0 0 auto;
+  }
+}
 </style>`;
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
 let progress = 'install';
