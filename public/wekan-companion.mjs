@@ -105,7 +105,11 @@ function ownerPeer(token, path) {
       state.connected = /^[0-9a-f]{64}$/.test(message.peerNonce ?? '') && message.peerNonce !== processNonce;
       return;
     }
-    if (message.kind === 'focus-main') { native.requestActivate(); return; }
+    if (message.kind === 'focus-main') {
+      console.info('WeKan companion requested the main window');
+      native.requestActivate();
+      return;
+    }
     if (message.kind === 'closed') { stopPeer(); return; }
     if (message.kind === 'heartbeat') return;
     if (message.kind === 'request') {
@@ -150,7 +154,10 @@ function ownerPeer(token, path) {
         .then(() => fs.delete(root, folder).catch(() => {}));
     }, 100);
   }
-  state.mailbox = createPeerMailbox(fs, { token, owner: true, receive, failed: stopPeer });
+  state.mailbox = createPeerMailbox(fs, {
+    token, owner: true, receive,
+    failed(error) { logConnectionFailure('main private-file transfer', error); stopPeer(); },
+  });
   state.stop = stopPeer;
   active.set(token, state);
   return state;
@@ -243,6 +250,8 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
 
   let mailbox, closed = false, leaving = false;
   const activeCalls = new Map();
+  const droppedCalls = new Set();
+  let buffered = 0;
   async function command(action, id, data) {
     const response = await fetch(prefix + action + (id ? '?id=' + encodeURIComponent(id) : ''), {
       method: 'POST', cache: 'no-store', body: data,
@@ -298,6 +307,17 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     if (message.kind === 'focus') { native.requestActivate(); return; }
     const id = message.id;
     if (!id) return;
+    if (droppedCalls.has(id)) {
+      if (message.kind === 'end' || message.kind === 'fail') droppedCalls.delete(id);
+      return;
+    }
+    const size = message.kind === 'body' ? message.bytes.length : 0;
+    if (buffered + size > 8 * 1024 * 1024) {
+      droppedCalls.add(id);
+      void command('fail', id).catch(() => {});
+      return;
+    }
+    buffered += size;
     const steps = {
       headers: () => command('headers', id, JSON.stringify({ status: message.status, headers: message.headers })),
       body: () => command('body', id, decodePeerBytes(message.bytes)),
@@ -308,6 +328,7 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     const task = (activeCalls.get(id) || Promise.resolve()).then(steps[message.kind]);
     activeCalls.set(id, task);
     return task.catch(() => command('fail', id).catch(() => {})).finally(() => {
+      buffered -= size;
       if (activeCalls.get(id) === task) activeCalls.delete(id);
     });
   }

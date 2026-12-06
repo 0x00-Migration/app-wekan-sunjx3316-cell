@@ -32,6 +32,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
   let queued = 0;
   let outgoing = Promise.resolve();
   let unblock;
+  let unwatch;
 
   function wake() {
     unblock?.();
@@ -63,21 +64,29 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
         continue;
       }
       const message = JSON.parse(file.text);
-      try { await receive(message); }
-      finally {
-        await fs.delete(root, path);
-        receiveIndex++;
-      }
+      await fs.delete(root, path);
+      receiveIndex++;
+      // A slow HTTP consumer should not stall unrelated replies or window
+      // controls. Each direction acknowledges reading the private file.
+      void Promise.resolve(receive(message)).catch(failed);
     }
   }
 
   function close() {
     stopped = true;
     wake();
+    unwatch?.();
     window.removeEventListener('storage', storage);
   }
 
   window.addEventListener('storage', storage);
+  if (fs.watch) {
+    void Promise.resolve().then(() => fs.watch(root, folder, wake)).then(remove => {
+      if (typeof remove !== 'function') return;
+      if (stopped) remove();
+      else unwatch = remove;
+    }, () => {});
+  }
   void readIncoming().catch(error => {
     if (!stopped) { close(); failed(error); }
   });
@@ -102,7 +111,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
           }
           await wait(35);
         }
-        throw new Error('The WeKan companion did not acknowledge a message');
+        throw new Error(sendPrefix + ' ' + message.kind + ' frame ' + index + ' was not acknowledged');
       } catch (error) {
         await fs.delete(root, path).catch(() => {});
         if (!stopped) { close(); failed(error); }

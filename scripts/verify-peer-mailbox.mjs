@@ -24,6 +24,8 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
   };
   const ownerMessages = [];
   const companionMessages = [];
+  let receivedResponse;
+  const finished = new Promise(resolve => { receivedResponse = resolve; });
   const failures = [];
   const failed = error => failures.push(error);
   const owner = createPeerMailbox(fs, {
@@ -32,8 +34,10 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
   const companion = createPeerMailbox(fs, {
     token, owner: false, failed,
     async receive(message) {
-      await delay(60);
       companionMessages.push(message);
+      if (message.kind === 'end') receivedResponse();
+      // Application work can be slow without blocking the transport.
+      await delay(200);
     },
   });
   try {
@@ -43,6 +47,7 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
       owner.send({ kind: 'end' }),
       companion.send({ kind: 'request' }),
     ]);
+    await finished;
     assert.equal(entries.size, 0);
     assert.deepEqual(ownerMessages, [{ kind: 'request' }]);
     assert.equal(companionMessages.length, 2);
