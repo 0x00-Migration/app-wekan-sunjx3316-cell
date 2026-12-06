@@ -2,6 +2,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const root = 'private';
 const timeoutMs = 20_000;
 const prefix = 'wekan-peers-v1';
+const missing = error => error?.code === 'ENOENT' || /no such file or directory/i.test(String(error?.message));
 
 export function peerFolder(token) {
   if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid WeKan window pairing key');
@@ -53,7 +54,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       let file;
       try { file = await fs.readText(root, path); }
       catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (!missing(error)) throw error;
         let timer;
         await new Promise(resolve => {
           unblock = resolve;
@@ -70,10 +71,13 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
         catch (error) {
           if (Date.now() >= deadline || stopped) throw error;
           await wait(25);
-          file = await fs.readText(root, path);
+          file = await fs.readText(root, path).catch(readError => {
+            if (missing(readError)) return { text: '' };
+            throw readError;
+          });
         }
       }
-      await fs.delete(root, path);
+      await fs.delete(root, path).catch(error => { if (!missing(error)) throw error; });
       receiveIndex++;
       // A slow HTTP consumer should not stall unrelated replies or window
       // controls. Each direction acknowledges reading the private file.
@@ -108,25 +112,27 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       if (stopped) throw new Error('WeKan companion disconnected');
       const index = sendIndex++;
       const path = folder + '/' + sendPrefix + index + '.json';
-      const temporary = path + '.tmp';
+      let stream;
       try {
-        // A freshly created file is visible to another acdes instance while
-        // it is still being written. Publish the complete frame by renaming.
-        await fs.writeFile(root, temporary, JSON.stringify(message), { create: 'new' });
-        await fs.rename(root, temporary, path);
+        // Use the native atomic writer used for WeKan's checkpoints. It keeps
+        // an incomplete frame out of the other acdes instance's directory.
+        ({ id: stream } = await fs.openWrite(root, path, { create: 'new' }));
+        await fs.writeChunk(stream, 0, new TextEncoder().encode(JSON.stringify(message)));
+        await fs.commitWrite(stream);
+        stream = undefined;
         signal(index);
         const deadline = Date.now() + timeoutMs;
         while (!stopped && Date.now() < deadline) {
           try { await fs.stat(root, path); }
           catch (error) {
-            if (error.code === 'ENOENT') return;
+            if (missing(error)) return;
             throw error;
           }
           await wait(35);
         }
         throw new Error(sendPrefix + ' ' + message.kind + ' frame ' + index + ' was not acknowledged');
       } catch (error) {
-        await fs.delete(root, temporary).catch(() => {});
+        if (stream) await fs.abortWrite(stream).catch(() => {});
         await fs.delete(root, path).catch(() => {});
         if (!stopped) { close(); failed(error); }
         throw error;

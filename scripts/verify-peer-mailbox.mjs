@@ -8,26 +8,35 @@ const token = 'a'.repeat(64);
 
 test('two companion windows exchange binary chunks in order and acknowledge delivery', async () => {
   const entries = new Map();
+  const transactions = new Map();
+  let next = 0;
   const missing = () => Object.assign(new Error('Not found'), { code: 'ENOENT' });
   const fs = {
     async readText(root, path) {
       if (!entries.has(path)) throw missing();
       return { text: entries.get(path) };
     },
-    async writeFile(root, path, text, options) {
+    async openWrite(root, path, options) {
       assert.equal(options.create, 'new');
       assert.equal(entries.has(path), false);
-      assert.match(path, /\.tmp$/);
-      entries.set(path, '');
+      assert.match(path, /\.json$/);
+      const id = String(++next);
+      transactions.set(id, { path, text: '' });
+      return { id };
+    },
+    async writeChunk(id, offset, text) {
+      assert.equal(offset, 0);
+      assert.equal(entries.has(transactions.get(id).path), false);
       await delay(50);
+      transactions.get(id).text = new TextDecoder().decode(text);
+    },
+    async commitWrite(id) {
+      const { path, text } = transactions.get(id);
+      assert.equal(entries.has(path), false);
       entries.set(path, text);
+      transactions.delete(id);
     },
-    async rename(root, from, to) {
-      assert.match(to, /\.json$/);
-      assert.equal(entries.has(to), false);
-      entries.set(to, entries.get(from));
-      entries.delete(from);
-    },
+    async abortWrite(id) { transactions.delete(id); },
     async delete(root, path) { entries.delete(path); },
     async stat(root, path) { if (!entries.has(path)) throw missing(); },
   };
@@ -58,6 +67,7 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
     ]);
     await finished;
     assert.equal(entries.size, 0);
+    assert.equal(transactions.size, 0);
     assert.deepEqual(ownerMessages, [{ kind: 'request' }]);
     assert.equal(companionMessages.length, 2);
     assert.deepEqual(decodePeerBytes(companionMessages[0].bytes), bytes);
