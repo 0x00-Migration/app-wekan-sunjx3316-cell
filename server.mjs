@@ -211,11 +211,10 @@ const application = {
       const control = checkpoint.handle(request,url);
       if (control) return control;
       const id = request.headers.get('acde-window');
-      const initialDocument = id && !checkpoint.hasWindow(id) &&
-        (url.pathname === '/' || request.headers.get('accept')?.includes('text/html'));
-      if (request.method === 'GET' && (request.headers.has('acde-document') || initialDocument) && !request.headers.has('X-WeKan-Open')) {
+      if (id && request.method === 'GET' && !request.headers.has('X-WeKan-Open') &&
+          (url.pathname === '/' || request.headers.get('accept')?.includes('text/html'))) {
         const token = checkpoint.register(id);
-        if (token) return new Response(startup.replace('<title>WeKan</title>',
+        if (token !== null) return new Response(startup.replace('<title>WeKan</title>',
           '<title>WeKan</title><meta name="wekan-checkpoint" content="' + token + '">'),
           {headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
       }

@@ -74,13 +74,16 @@ export async function volatileData(path) {
 // document token can transfer bytes, and only while it owns a save or restore.
 export function createCheckpoint(data, {stop, resume}) {
   const windows = new Map();
+  const issued = new Map();
   let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
   let index = 0, position = 0;
   function register(id) {
     if (!/^\d+$/.test(id ?? '')) return null;
+    if (issued.has(id)) return '';
+    const token = randomBytes(32).toString('hex');
+    issued.set(id,token); windows.set(id,token);
     if (stage === 'closed') stage = 'running';
-    if (!windows.has(id)) windows.set(id,randomBytes(32).toString('hex'));
-    return windows.get(id);
+    return token;
   }
   const running = () => stage === 'running';
   async function cancelRestore() {
@@ -93,8 +96,14 @@ export function createCheckpoint(data, {stop, resume}) {
   async function handle(req, url) {
     const action = url.pathname.slice(route.length);
     const id = req.headers.get('acde-window');
-    if (req.method !== 'POST' || !windows.has(id) || req.headers.get('x-wekan-checkpoint') !== windows.get(id))
+    if (req.method !== 'POST' || !issued.has(id) || req.headers.get('x-wekan-checkpoint') !== issued.get(id))
       return new Response('',{status:403});
+    if (action === 'rejoin') {
+      windows.set(id,issued.get(id));
+      if (stage === 'closed') { stage = 'running'; resume(); }
+      return response({action:'ok'});
+    }
+    if (!windows.has(id)) return new Response('',{status:409});
     if (action === 'join') {
       if (stage === 'initial') {
         owner = id;
@@ -135,6 +144,7 @@ export function createCheckpoint(data, {stop, resume}) {
     if (owner !== id) return new Response('',{status:409});
     if (stage === 'saving') {
       if (action === 'saved' || action === 'cancel-save') {
+        if (action === 'saved') console.info('WeKan private checkpoint committed ('+files.length+' files)');
         if (action === 'saved') windows.delete(id);
         owner = undefined; files = undefined;
         stage = windows.size ? 'running' : 'closed';
@@ -187,6 +197,7 @@ export function createCheckpoint(data, {stop, resume}) {
           if (index !== files.length) throw new Error('Checkpoint data is incomplete');
           working = join(data,'checkpoint-data');
           await rename(folder,working);
+          console.info('WeKan private checkpoint restored ('+files.length+' files)');
           folder = undefined;
         }
         files = undefined; owner = undefined; stage = 'running';
@@ -196,7 +207,7 @@ export function createCheckpoint(data, {stop, resume}) {
     return new Response('',{status:409});
   }
   return {
-    register, running, hasWindow: id => windows.has(id), get dataDir() { return working; },
+    register, running, get dataDir() { return working; },
     handle(req,url) {
       if (!url.pathname.startsWith(route)) return null;
       const result = queue.then(() => handle(req,url));

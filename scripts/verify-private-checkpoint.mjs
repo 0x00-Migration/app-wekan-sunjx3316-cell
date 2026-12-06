@@ -13,6 +13,9 @@ const privateFile = join(root,'private.bin');
 const handles = new Map(), clients = new Map(), hosts = new Map();
 let key = 0, maxChunk = 0, failCommit = false, manager, stopCount = 0;
 const finder = {
+  async writeFile(_root,name,text) { await writeFile(join(root,name),text); },
+  async readText(_root,name) { return {text:await readFile(join(root,name),'utf8')}; },
+  async delete(_root,name) { await rm(join(root,name)); },
   async readRange(_root,_name,offset,size) {
     const f = await open(privateFile,'r');
     try {
@@ -64,6 +67,7 @@ async function instance(data) {
 }
 async function appWindow(id) {
   const host = {
+    id,
     on(_name, callback) { this.before = callback; return () => { this.before = undefined; }; },
     async close() { assert.equal(this.before(),true); this.closed = true; return true; },
   };
@@ -84,6 +88,11 @@ try {
   const first = join(root,'first');
   await instance(first);
   const a = await appWindow(1), b = await appWindow(2);
+  const denied = new Request('http://acde.local/__wekan/checkpoint/read?index=0&offset=0',{
+    method:'POST',headers:{'acde-window':'2','X-WeKan-Checkpoint':(await finder.readText('private','wekan-window-1.key')).text},
+  });
+  assert.equal((await manager.handle(denied,new URL(denied.url))).status,403);
+  assert.equal(manager.register('1'),'');
   for (const name of ['sqlite','state','attachments/photos']) await mkdir(join(first,name),{recursive:true});
   const db = new DatabaseSync(join(first,'sqlite/wekan.sqlite'));
   db.exec("CREATE TABLE cards(name TEXT); INSERT INTO cards VALUES('saved card')");
@@ -109,18 +118,24 @@ try {
   recovered.close();
   assert.equal(checksum(await readFile(join(manager.dataDir,'attachments/photos/card.png'))),checksum(bytes));
   assert.equal((await stat(join(manager.dataDir,'state/empty'))).size,0);
+  const d = await appWindow(4);
+  const stopsBeforeClose = stopCount;
   failCommit = true;
   assert.equal(c.before(),false);
+  assert.equal(d.before(),false);
   await until(()=>message.includes('synthetic private-storage interruption'));
   assert.deepEqual(await readFile(privateFile),good);
-  assert.equal(c.closed,undefined);
+  assert.ok(c.closed || d.closed);
+  assert.notEqual(c.closed,d.closed);
+  assert.equal(stopCount,stopsBeforeClose+1);
   assert.equal(manager.running(),true);
   failCommit = false;
-  assert.equal(c.before(),false);
-  await until(()=>c.closed);
+  const remaining = c.closed ? d : c;
+  assert.equal(remaining.before(),false);
+  await until(()=>remaining.closed);
   const bad = Buffer.from(good); bad[bad.length-1] ^= 1; await writeFile(privateFile,bad);
   await instance(join(root,'corrupt'));
-  await assert.rejects(appWindow(4),/checksum mismatch/);
+  await assert.rejects(appWindow(5),/checksum mismatch/);
   assert.equal(manager.running(),false);
   console.log('Two windows, final close, real SQLite and multi-chunk attachment restore, failed commit retry, and corrupt-checkpoint rejection passed.');
 } finally { await rm(root,{recursive:true,force:true,maxRetries:3}); }

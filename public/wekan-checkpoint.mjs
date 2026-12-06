@@ -9,6 +9,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
 
 export async function attach(token) {
   const zh = navigator.language.startsWith('zh');
+  const keyPath = 'wekan-window-' + self.id + '.key';
+  if (token) await fs.writeFile('private',keyPath,token);
+  else token = (await fs.readText('private',keyPath)).text;
   async function call(action, body) {
     const reply = await fetch('/__wekan/checkpoint/' + action,{
       method:'POST',headers:{'X-WeKan-Checkpoint':token},body,cache:'no-store',
@@ -106,7 +109,12 @@ export async function attach(token) {
         await call('saved');
       } else if (result.action !== 'close') throw new Error('Unexpected close response');
       allowClose = true;
-      await self.close();
+      await fs.delete('private',keyPath).catch(() => {});
+      if (await self.close() === false) {
+        allowClose = false;
+        await fs.writeFile('private',keyPath,token);
+        await call('rejoin');
+      }
     } catch (error) {
       await call('cancel-save').catch(() => {});
       notice((zh ? '保存未完成。再次关闭窗口可重试。' : 'Save did not finish. Close this window again to retry. ') + error.message);
