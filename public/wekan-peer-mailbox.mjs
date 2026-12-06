@@ -49,9 +49,15 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
     try { localStorage.setItem(storageKey, sendPrefix + index); } catch {}
   }
 
+  const framePath = (direction, index) => folder + '/' + direction + index + '.json';
+  const acknowledgment = (direction, index) => folder + '/' + direction + index + '.ack';
+  async function remove(path) {
+    await fs.delete(root, path).catch(error => { if (!missing(error)) throw error; });
+  }
+
   async function readIncoming() {
     while (!stopped) {
-      const path = folder + '/' + receivePrefix + receiveIndex + '.json';
+      const path = framePath(receivePrefix, receiveIndex);
       let file;
       try { file = await fs.readText(root, path); }
       catch (error) {
@@ -78,9 +84,11 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
           });
         }
       }
-      await fs.delete(root, path).catch(error => {
-        if (!missing(error)) throw new Error('Acknowledge frame ' + receiveIndex + ': ' + String(error?.message ?? error));
-      });
+      // The writer owns the message file until its cross-process commit has
+      // returned. Deleting it here can race the native writer's final stat.
+      const index = receiveIndex;
+      await fs.writeFile(root, acknowledgment(receivePrefix, index), '1', { create: 'new' });
+      if (index) await remove(acknowledgment(receivePrefix, index - 1));
       receiveIndex++;
       // A slow HTTP consumer should not stall unrelated replies or window
       // controls. Each direction acknowledges reading the private file.
@@ -93,6 +101,20 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
     wake();
     unwatch?.();
     window.removeEventListener('storage', storage);
+    const last = receiveIndex - 1;
+    if (last >= 0) {
+      const removeFinalAck = async () => {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          try { await fs.stat(root, framePath(receivePrefix, last)); }
+          catch (error) {
+            if (missing(error)) await remove(acknowledgment(receivePrefix, last)).catch(() => {});
+            return;
+          }
+          await wait(50);
+        }
+      };
+      void removeFinalAck();
+    }
   }
 
   window.addEventListener('storage', storage);
@@ -114,7 +136,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
     const delivery = outgoing.then(async () => {
       if (stopped) throw new Error('WeKan companion disconnected');
       const index = sendIndex++;
-      const path = folder + '/' + sendPrefix + index + '.json';
+      const path = framePath(sendPrefix, index);
       let stream;
       let operation = 'open';
       try {
@@ -130,10 +152,15 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
         operation = 'await';
         const deadline = Date.now() + timeoutMs;
         while (!stopped && Date.now() < deadline) {
-          try { await fs.stat(root, path); }
+          try {
+            const ack = await fs.readText(root, acknowledgment(sendPrefix, index));
+            if (ack.text === '1') {
+              await remove(path);
+              return;
+            }
+          }
           catch (error) {
-            if (missing(error)) return;
-            throw error;
+            if (!missing(error)) throw error;
           }
           await wait(35);
         }

@@ -151,8 +151,11 @@ function ownerPeer(token, path) {
     const folder = peerFolder(token);
     setTimeout(() => {
       void Promise.allSettled([clearPending(token), fs.delete(root, folder + '/invite.json'), fs.delete(root, folder + '/claim')])
-        .then(() => fs.delete(root, folder).catch(() => {}));
-    }, 100);
+        .then(async () => {
+          const contents = await fs.list(root, folder).catch(() => null);
+          if (contents && !contents.entries.length) await fs.delete(root, folder).catch(() => {});
+        });
+    }, 1250);
   }
   state.mailbox = createPeerMailbox(fs, {
     token, owner: true, receive,
@@ -199,7 +202,10 @@ export async function focusMainWindow() {
 
 export async function closeCompanions() {
   if (!active.size) return;
-  await Promise.all([...active.values()].map(peer => peer.mailbox.send({ kind: 'shutdown' })));
+  await Promise.all([...active.entries()].map(async ([token, peer]) => {
+    try { await peer.mailbox.send({ kind: 'shutdown' }); }
+    catch (error) { if (active.has(token)) throw error; }
+  }));
   const deadline = Date.now() + 14_000;
   while (active.size && Date.now() < deadline) await wait(100);
   if (active.size) throw new Error(zh ? '请先关闭看板窗口，再退出 WeKan。' : 'Close the board windows before leaving WeKan.');

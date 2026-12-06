@@ -34,7 +34,15 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
       const { path, text } = transactions.get(id);
       assert.equal(entries.has(path), false);
       entries.set(path, text);
+      await delay(100);
+      assert.equal(entries.get(path), text, 'the receiver must not remove a frame during commit');
       transactions.delete(id);
+    },
+    async writeFile(root, path, text, options) {
+      assert.match(path, /\.ack$/);
+      assert.equal(options.create, 'new');
+      assert.equal(entries.has(path), false);
+      entries.set(path, text);
     },
     async abortWrite(id) { transactions.delete(id); },
     async delete(root, path) { entries.delete(path); },
@@ -66,7 +74,7 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
       companion.send({ kind: 'request' }),
     ]);
     await finished;
-    assert.equal(entries.size, 0);
+    assert.deepEqual([...entries.keys()].map(path => path.split('/').at(-1)).sort(), ['companion0.ack', 'main1.ack']);
     assert.equal(transactions.size, 0);
     assert.deepEqual(ownerMessages, [{ kind: 'request' }]);
     assert.equal(companionMessages.length, 2);
@@ -77,4 +85,6 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
     owner.close();
     companion.close();
   }
+  await delay(70);
+  assert.equal(entries.size, 0);
 });
