@@ -93,6 +93,10 @@ CHROME_BIN=/usr/bin/google-chrome node scripts/rounds.mjs .acde
 ACDE_BINARY="$HOME/.acdev/current/libexec/acdev" node scripts/verify-native-forms.mjs .acde test-results/native --pair
 ```
 
+## AI 工具
+
+本项目迁移使用 OpenAI Codex，协助编写 Dopame OS 适配和自动化回归测试。
+
 ## 来源与许可
 
 - [WeKan v13.37](https://github.com/wekan/wekan/releases/tag/v13.37) · [原版提交 b4d1da8](https://github.com/wekan/wekan/commit/b4d1da83d60a3aeae280f8a31df1feb59f775387) · [MIT 许可](LICENSE)。上游作者为 Lauri Ojansivu 及 WeKan 贡献者。此仓库的适配代码采用 MIT 许可。
