@@ -13,7 +13,7 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
   const missing = () => Object.assign(new Error('Not found'), { code: 'ENOENT' });
   const fs = {
     async readText(root, path) {
-      if (!entries.has(path)) throw missing();
+      if (!entries.has(path)) throw 'no such file or directory';
       return { text: entries.get(path) };
     },
     async openWrite(root, path, options) {
@@ -38,7 +38,7 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
     },
     async abortWrite(id) { transactions.delete(id); },
     async delete(root, path) { entries.delete(path); },
-    async stat(root, path) { if (!entries.has(path)) throw missing(); },
+    async stat(root, path) { if (!entries.has(path)) throw Object.assign(missing(), { code: undefined, status: 404 }); },
   };
   const ownerMessages = [];
   const companionMessages = [];

@@ -2,7 +2,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const root = 'private';
 const timeoutMs = 20_000;
 const prefix = 'wekan-peers-v1';
-const missing = error => error?.code === 'ENOENT' || /no such file or directory/i.test(String(error?.message));
+const missing = error => ['ENOENT', 'not_found'].includes(error?.code) || error?.status === 404 ||
+  /no such file or directory|\bENOENT\b|file not found/i.test(String(error?.message ?? error));
 
 export function peerFolder(token) {
   if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid WeKan window pairing key');
@@ -54,7 +55,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       let file;
       try { file = await fs.readText(root, path); }
       catch (error) {
-        if (!missing(error)) throw error;
+        if (!missing(error)) throw new Error('Read frame ' + receiveIndex + ': ' + String(error?.message ?? error));
         let timer;
         await new Promise(resolve => {
           unblock = resolve;
@@ -77,7 +78,9 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
           });
         }
       }
-      await fs.delete(root, path).catch(error => { if (!missing(error)) throw error; });
+      await fs.delete(root, path).catch(error => {
+        if (!missing(error)) throw new Error('Acknowledge frame ' + receiveIndex + ': ' + String(error?.message ?? error));
+      });
       receiveIndex++;
       // A slow HTTP consumer should not stall unrelated replies or window
       // controls. Each direction acknowledges reading the private file.
@@ -113,14 +116,18 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       const index = sendIndex++;
       const path = folder + '/' + sendPrefix + index + '.json';
       let stream;
+      let operation = 'open';
       try {
         // Use the native atomic writer used for WeKan's checkpoints. It keeps
         // an incomplete frame out of the other acdes instance's directory.
         ({ id: stream } = await fs.openWrite(root, path, { create: 'new' }));
+        operation = 'write';
         await fs.writeChunk(stream, 0, new TextEncoder().encode(JSON.stringify(message)));
+        operation = 'commit';
         await fs.commitWrite(stream);
         stream = undefined;
         signal(index);
+        operation = 'await';
         const deadline = Date.now() + timeoutMs;
         while (!stopped && Date.now() < deadline) {
           try { await fs.stat(root, path); }
@@ -134,8 +141,9 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       } catch (error) {
         if (stream) await fs.abortWrite(stream).catch(() => {});
         await fs.delete(root, path).catch(() => {});
-        if (!stopped) { close(); failed(error); }
-        throw error;
+        const failure = new Error(operation + ' ' + sendPrefix + ' frame ' + index + ': ' + String(error?.message ?? error));
+        if (!stopped) { close(); failed(failure); }
+        throw failure;
       }
     }).finally(() => { queued--; });
     outgoing = delivery.catch(() => {});
