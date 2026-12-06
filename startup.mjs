@@ -108,6 +108,7 @@ async function boot() {
       restored = true;
       checkpoint.remove();
     } catch (error) {
+      console.error('WeKan could not finish native startup:', error);
       show(labels.failed + error.message, '');
       retry.hidden = false;
       return;

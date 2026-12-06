@@ -8,6 +8,7 @@ const prefix = '/__wekan/companion/';
 const pendingWindow = 'wekan-companion-invitation.json';
 const active = new Map();
 let companionMailbox;
+const processNonce = createPeerToken();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const frame = 32 * 1024;
 const zh = navigator.language.startsWith('zh');
@@ -96,7 +97,7 @@ function ownerPeer(token, path) {
   function receive(message) {
     state.lastSeen = Date.now();
     if (message.kind === 'connected') {
-      state.connected = message.window !== native.id;
+      state.connected = /^[0-9a-f]{64}$/.test(message.peerNonce ?? '') && message.peerNonce !== processNonce;
       return;
     }
     if (message.kind === 'focus-main') { native.requestActivate(); return; }
@@ -161,7 +162,7 @@ export async function openCompanion(path) {
   if (active.size >= 3) throw new Error(zh ? '请先关闭一个看板窗口。' : 'Close a board window before opening another.');
   const token = createPeerToken();
   const folder = peerFolder(token);
-  const invite = { token, path: selected, owner: native.id, expires: Date.now() + 60_000 };
+  const invite = { token, path: selected, ownerNonce: processNonce, expires: Date.now() + 60_000 };
   await fs.mkdir(root, folder, { recursive: true });
   await fs.writeFile(root, folder + '/invite.json', JSON.stringify(invite), { create: 'new' });
   const peer = ownerPeer(token, selected);
@@ -169,16 +170,8 @@ export async function openCompanion(path) {
     const pending = await readRecord(pendingWindow);
     if (pending?.expires <= Date.now()) await clearPending(pending.token);
     await fs.writeFile(root, pendingWindow, JSON.stringify(invite), { create: 'new' });
-    const result = await open('wekan', { kind: 'open-board', path: selected, owner: native.id, companion: token },
+    await open('wekan', { kind: 'open-board', companion: token },
       { newWindow: true, size: [1280, 800] });
-    // The native request is the primary handoff. A file addressed to the
-    // returned window also covers hosts that deliver the request late.
-    if (result.window > 0 && result.window !== native.id) {
-      const ticket = 'wekan-companion-open-' + result.window + '.json';
-      await fs.writeFile(root, ticket, JSON.stringify({ kind: 'open-board', path: selected, owner: native.id, companion: token }));
-      if (!await fs.stat(root, folder + '/invite.json').catch(() => null))
-        await fs.delete(root, ticket).catch(() => {});
-    }
     const deadline = Date.now() + 35_000;
     while (!peer.connected && Date.now() < deadline && active.has(token)) await wait(120);
     if (!peer.connected) throw new Error('The WeKan board window did not connect');
@@ -204,23 +197,17 @@ export async function receiveCompanionRequest() {
   });
   try {
     const deadline = Date.now() + 1600;
-    const ticket = 'wekan-companion-open-' + native.id + '.json';
     while (Date.now() < deadline) {
       if (requested) return requested;
-      const paired = await readRecord(ticket);
-      if (paired) {
-        await fs.delete(root, ticket).catch(() => {});
-        return paired;
-      }
       // acdes may report window zero until the new window has registered.
       // A one-time claim lets that window consume only a live invitation
       // created by a different native WeKan window.
       const pending = await readRecord(pendingWindow);
-      if (pending?.expires > Date.now() && pending.owner !== native.id &&
+      if (pending?.expires > Date.now() && pending.ownerNonce !== processNonce &&
           /^[0-9a-f]{64}$/.test(pending.token ?? '')) {
         const claim = peerFolder(pending.token) + '/claim';
-        const picked = await fs.writeFile(root, claim, '' + native.id, { create: 'new' }).then(() => true, () => false);
-        if (picked) return { kind: 'open-board', path: pending.path, owner: pending.owner, companion: pending.token };
+        const picked = await fs.writeFile(root, claim, processNonce, { create: 'new' }).then(() => true, () => false);
+        if (picked) return { kind: 'open-board', companion: pending.token };
       }
       await wait(120);
     }
@@ -232,17 +219,17 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
   const token = request.companion;
   const folder = peerFolder(token);
   const invite = await readRecord(folder + '/invite.json');
-  if (!invite || invite.token !== token || invite.owner !== request.owner || invite.owner === native.id ||
-      invite.expires < Date.now() || invite.path !== boardPath(request.path))
-    throw new Error('The WeKan window invitation expired');
+  if (!invite || invite.token !== token) throw new Error('The private WeKan window invitation was not found');
+  if (invite.expires < Date.now()) throw new Error('The WeKan window invitation expired');
+  if (!boardPath(invite.path) || invite.ownerNonce === processNonce)
+    throw new Error('The WeKan invitation does not identify another window and board');
   const claim = folder + '/claim';
   const picker = await fs.readText(root, claim).catch(() => null);
-  if (picker && picker.text !== '' + native.id) throw new Error('Another WeKan window claimed this invitation');
-  if (!picker) await fs.writeFile(root, claim, '' + native.id, { create: 'new' });
+  if (picker && picker.text !== processNonce) throw new Error('Another WeKan window claimed this invitation');
+  if (!picker) await fs.writeFile(root, claim, processNonce, { create: 'new' });
   console.info('WeKan companion invitation accepted by native window ' + native.id);
   await fs.delete(root, folder + '/invite.json');
   await clearPending(token);
-  await fs.delete(root, 'wekan-companion-open-' + native.id + '.json').catch(() => {});
   const registration = await fetch(prefix + 'setup', {
     method: 'POST', cache: 'no-store',
     headers: { 'X-WeKan-Checkpoint': bootstrapKey, 'X-WeKan-Companion': token },
@@ -341,7 +328,7 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     } catch { if (!closed) { stop(); notice(); } }
   })();
   try {
-    await mailbox.send({ kind: 'connected', window: native.id });
+    await mailbox.send({ kind: 'connected', peerNonce: processNonce });
     history.replaceState(null, '', invite.path);
     const response = await fetch(invite.path, {
       cache: 'no-store', redirect: 'error', headers: { Accept: 'text/html' },
