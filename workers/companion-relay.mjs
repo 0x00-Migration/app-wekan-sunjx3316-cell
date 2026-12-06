@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 const prefix = '/__wekan/companion/';
-const local = new Set(['http://localhost', 'http://acde.local']);
+const local = new Set(['http://localhost', 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://acde.local']);
 const methods = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const frame = 32 * 1024;
 const defaults = {

@@ -98,7 +98,7 @@ async function boot() {
       const companion = await import('/wekan-companion.mjs');
       companionRequest ??= companion.receiveCompanionRequest();
       const request = await companionRequest;
-      if (request?.companion) { await companion.showCompanion(request, checkpoint.content); return; }
+      if (request?.companion) { await companion.showCompanion(request, checkpoint.content, installDocument); return; }
       if (typeof request?.path === 'string' && request.path.startsWith('/b/')) {
         const board = new URL(request.path, location.origin);
         if (board.origin === location.origin) history.replaceState(null, '', board.pathname + board.search);

@@ -121,17 +121,19 @@ function followBoardRequest(request) {
 }
 
 function addBoardWindowButton(open, parent) {
+  const companionPage = Boolean(document.querySelector('meta[name="wekan-companion-page"]'));
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'board-header-btn wekan-open-board-window';
-  button.title = local('Open board in a new window', '在新窗口打开看板');
+  button.title = companionPage ? local('Bring the main window to front', '切换到主窗口')
+    : local('Open board in a new window', '在新窗口打开看板');
   button.setAttribute('aria-label', button.title);
   const icon = document.createElement('i');
   icon.className = 'fa fa-external-link';
   icon.setAttribute('aria-hidden', 'true');
   const label = document.createElement('span');
   label.className = 'board-header-btn-label';
-  label.textContent = local('New window', '新窗口');
+  label.textContent = companionPage ? local('Main window', '主窗口') : local('New window', '新窗口');
   button.append(icon, label);
   button.onclick = async () => {
     const url = new URL(location.href);
@@ -139,7 +141,10 @@ function addBoardWindowButton(open, parent) {
     const path = url.pathname + url.search;
     button.disabled = true;
     try {
-      if (document.querySelector('meta[name="wekan-native-peer"]')) {
+      if (companionPage) {
+        const { focusMainWindow } = await import('/wekan-companion.mjs');
+        await focusMainWindow();
+      } else if (document.querySelector('meta[name="wekan-native-peer"]')) {
         const { openCompanion } = await import('/wekan-companion.mjs');
         await openCompanion(path);
       } else {
@@ -155,8 +160,7 @@ function addBoardWindowButton(open, parent) {
   };
   placeBoardWindowButton = () => {
     const toolbar = document.querySelector('.board-header-controls');
-    if (toolbar && !document.querySelector('meta[name="wekan-companion-page"]') && button.parentNode !== toolbar)
-      toolbar.appendChild(button);
+    if (toolbar && button.parentNode !== toolbar) toolbar.appendChild(button);
   };
   placeBoardWindowButton();
 }
