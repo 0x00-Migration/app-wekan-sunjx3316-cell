@@ -63,7 +63,16 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
         unblock = undefined;
         continue;
       }
-      const message = JSON.parse(file.text);
+      let message;
+      const deadline = Date.now() + 2000;
+      for (;;) {
+        try { message = JSON.parse(file.text); break; }
+        catch (error) {
+          if (Date.now() >= deadline || stopped) throw error;
+          await wait(25);
+          file = await fs.readText(root, path);
+        }
+      }
       await fs.delete(root, path);
       receiveIndex++;
       // A slow HTTP consumer should not stall unrelated replies or window
@@ -99,9 +108,13 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
       if (stopped) throw new Error('WeKan companion disconnected');
       const index = sendIndex++;
       const path = folder + '/' + sendPrefix + index + '.json';
-      await fs.writeFile(root, path, JSON.stringify(message), { create: 'new' });
-      signal(index);
+      const temporary = path + '.tmp';
       try {
+        // A freshly created file is visible to another acdes instance while
+        // it is still being written. Publish the complete frame by renaming.
+        await fs.writeFile(root, temporary, JSON.stringify(message), { create: 'new' });
+        await fs.rename(root, temporary, path);
+        signal(index);
         const deadline = Date.now() + timeoutMs;
         while (!stopped && Date.now() < deadline) {
           try { await fs.stat(root, path); }
@@ -113,6 +126,7 @@ export function createPeerMailbox(fs, { token, owner, receive, failed }) {
         }
         throw new Error(sendPrefix + ' ' + message.kind + ' frame ' + index + ' was not acknowledged');
       } catch (error) {
+        await fs.delete(root, temporary).catch(() => {});
         await fs.delete(root, path).catch(() => {});
         if (!stopped) { close(); failed(error); }
         throw error;

@@ -17,7 +17,16 @@ test('two companion windows exchange binary chunks in order and acknowledge deli
     async writeFile(root, path, text, options) {
       assert.equal(options.create, 'new');
       assert.equal(entries.has(path), false);
+      assert.match(path, /\.tmp$/);
+      entries.set(path, '');
+      await delay(50);
       entries.set(path, text);
+    },
+    async rename(root, from, to) {
+      assert.match(to, /\.json$/);
+      assert.equal(entries.has(to), false);
+      entries.set(to, entries.get(from));
+      entries.delete(from);
     },
     async delete(root, path) { entries.delete(path); },
     async stat(root, path) { if (!entries.has(path)) throw missing(); },
