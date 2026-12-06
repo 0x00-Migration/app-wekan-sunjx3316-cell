@@ -88,11 +88,30 @@ async function check() {
   }
   setTimeout(check, 800);
 }
+const checkpoint = document.querySelector('meta[name=wekan-checkpoint]');
+let restored = !checkpoint;
+async function boot() {
+  if (!restored) {
+    try {
+      show(zh ? '正在读取本机看板…' : 'Opening boards saved on this device…', '');
+      const store = await import('/wekan-checkpoint.mjs');
+      await store.attach(checkpoint.content);
+      restored = true;
+      checkpoint.remove();
+    } catch (error) {
+      show(labels.failed + error.message, '');
+      retry.hidden = false;
+      return;
+    }
+  }
+  await check();
+}
 retry.onclick = async () => {
   retry.hidden = true;
+  if (!restored) { await boot(); return; }
   try { await fetch('/__wekan/retry',{method:'POST',headers:{'X-WeKan-Retry':'1'}}); }
   finally { check(); }
 };
-check();
+boot();
 })();
 </script></html>`;

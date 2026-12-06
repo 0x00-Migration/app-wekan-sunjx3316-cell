@@ -1,0 +1,207 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, statfs } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+const roots = ['sqlite', 'state', 'attachments'];
+const chunkBytes = 128 * 1024;
+const maxManifest = 4 * 1024 * 1024;
+const route = '/__wekan/checkpoint/';
+const noStore = { 'cache-control':'no-store' };
+const response = value => Response.json(value, {headers:noStore});
+const absent = error => { if (error.code !== 'ENOENT') throw error; return []; };
+async function boundedBody(request,limit) {
+  if (!request.body) return Buffer.alloc(0);
+  const reader = request.body.getReader(), parts = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) return Buffer.concat(parts,size);
+      size += value.length;
+      if (size > limit) { await reader.cancel(); throw new Error('Checkpoint request exceeds its size limit'); }
+      parts.push(value);
+    }
+  } finally { reader.releaseLock(); }
+}
+
+async function digest(path) {
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+}
+async function filesAt(base) {
+  const files = [];
+  async function visit(relative) {
+    const path = join(base,relative);
+    const dir = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (!dir) return;
+    if (!dir.isDirectory()) throw new Error('Unsupported directory in WeKan data');
+    for (const entry of await readdir(path,{withFileTypes:true})) {
+      const name = relative + '/' + entry.name;
+      if (entry.isDirectory()) await visit(name);
+      else if (entry.isFile()) {
+        const file = join(base,name);
+        files.push({name, size:(await lstat(file)).size, sha256:await digest(file)});
+      } else throw new Error('Unsupported file in WeKan data');
+    }
+  }
+  for (const root of roots) await visit(root);
+  return files;
+}
+function validate(files) {
+  if (!Array.isArray(files) || files.length > 40000) throw new Error('Invalid checkpoint file list');
+  const seen = new Set();
+  for (const {name,size,sha256} of files) {
+    const parts = typeof name === 'string' ? name.split('/') : [];
+    if (parts.length < 2 || !roots.includes(parts[0]) || parts.some(p => !p || p === '.' || p === '..' || /[\\\x00]/.test(p)) ||
+        seen.has(name) || !Number.isSafeInteger(size) || size < 0 || !/^[a-f0-9]{64}$/.test(sha256))
+      throw new Error('Invalid checkpoint file');
+    seen.add(name);
+  }
+}
+async function hasUserFiles(data) {
+  for (const name of roots) {
+    if ((await readdir(join(data,name)).catch(absent)).length) return true;
+  }
+  return false;
+}
+export async function volatileData(path) {
+  return process.platform === 'linux' && (await statfs(path)).type === 0x01021994;
+}
+
+// All control transitions run in order. Only the native window that received a
+// document token can transfer bytes, and only while it owns a save or restore.
+export function createCheckpoint(data, {stop, resume}) {
+  const windows = new Map();
+  let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
+  let index = 0, position = 0;
+  function register(id) {
+    if (!/^\d+$/.test(id ?? '')) return null;
+    if (stage === 'closed') stage = 'running';
+    if (!windows.has(id)) windows.set(id,randomBytes(32).toString('hex'));
+    return windows.get(id);
+  }
+  const running = () => stage === 'running';
+  async function cancelRestore() {
+    if (folder) await rm(folder,{recursive:true,force:true});
+    folder = undefined;
+    files = undefined;
+    owner = undefined;
+    stage = 'initial';
+  }
+  async function handle(req, url) {
+    const action = url.pathname.slice(route.length);
+    const id = req.headers.get('acde-window');
+    if (req.method !== 'POST' || !windows.has(id) || req.headers.get('x-wekan-checkpoint') !== windows.get(id))
+      return new Response('',{status:403});
+    if (action === 'join') {
+      if (stage === 'initial') {
+        owner = id;
+        stage = 'restore';
+        const restored = join(data,'checkpoint-data');
+        const existing = await hasUserFiles(data);
+        if (existing || await hasUserFiles(restored)) {
+          working = existing ? data : restored;
+          stage = 'running';
+          owner = undefined;
+          return response({action:'ready'});
+        }
+      }
+      return response({action:running() ? 'ready' : stage === 'restore' && owner === id ? 'restore' : 'wait'});
+    }
+    if (action === 'close') {
+      if (stage === 'restore' && owner === id) await cancelRestore();
+      if (stage !== 'saving' && (windows.size > 1 || stage === 'initial')) {
+        windows.delete(id);
+        return response({action:'close'});
+      }
+      if (running()) {
+        stage = 'saving';
+        owner = id;
+        try {
+          await stop();
+          files = await filesAt(working);
+          validate(files);
+          if (Buffer.byteLength(JSON.stringify(files)) > maxManifest) throw new Error('Checkpoint manifest is too large');
+        } catch (error) {
+          stage = 'running'; owner = undefined; resume();
+          throw error;
+        }
+      }
+      if (stage !== 'saving' || owner !== id) return response({action:'wait'});
+      return response({action:'save',files});
+    }
+    if (owner !== id) return new Response('',{status:409});
+    if (stage === 'saving') {
+      if (action === 'saved' || action === 'cancel-save') {
+        if (action === 'saved') windows.delete(id);
+        owner = undefined; files = undefined;
+        stage = windows.size ? 'running' : 'closed';
+        if (windows.size) resume();
+        return response({action:'ok'});
+      }
+      if (action === 'read') {
+        const file = files[Number(url.searchParams.get('index'))];
+        const offset = Number(url.searchParams.get('offset'));
+        if (!file || !Number.isSafeInteger(offset) || offset < 0 || offset >= file.size) throw new Error('Invalid read offset');
+        const bytes = Buffer.alloc(Math.min(chunkBytes,file.size-offset));
+        const input = await open(join(working,file.name),'r');
+        try {
+          const {bytesRead} = await input.read(bytes,0,bytes.length,offset);
+          if (!bytesRead) throw new Error('Incomplete checkpoint read');
+          return new Response(bytes.subarray(0,bytesRead),{headers:noStore});
+        } finally { await input.close(); }
+      }
+    }
+    if (stage === 'restore') {
+      if (action === 'cancel-restore') { await cancelRestore(); return response({action:'ok'}); }
+      if (action === 'begin') {
+        files = JSON.parse((await boundedBody(req,maxManifest)).toString('utf8'));
+        validate(files);
+        if (folder) await rm(folder,{recursive:true,force:true});
+        folder = await mkdtemp(join(data,'.restore-'));
+        index = 0; position = 0;
+        return response({action:'ok'});
+      }
+      if (action === 'write') {
+        const file = files?.[index];
+        if (!folder || !file || index !== Number(url.searchParams.get('index')) || position !== Number(url.searchParams.get('offset')))
+          throw new Error('Unexpected checkpoint offset');
+        const body = await boundedBody(req,chunkBytes);
+        if (body.length > chunkBytes || position + body.length > file.size || (!body.length && file.size))
+          throw new Error('Invalid checkpoint chunk');
+        const path = join(folder,file.name);
+        if (!position) await mkdir(dirname(path),{recursive:true,mode:0o700});
+        const output = await open(path, position ? 'a' : 'wx', 0o600);
+        try { await output.writeFile(body); } finally { await output.close(); }
+        position += body.length;
+        if (position === file.size) {
+          if (await digest(path) !== file.sha256) throw new Error('Checkpoint file checksum mismatch');
+          index++; position = 0;
+        }
+        return response({action:'ok'});
+      }
+      if (action === 'restored') {
+        if (folder) {
+          if (index !== files.length) throw new Error('Checkpoint data is incomplete');
+          working = join(data,'checkpoint-data');
+          await rename(folder,working);
+          folder = undefined;
+        }
+        files = undefined; owner = undefined; stage = 'running';
+        return response({action:'ready'});
+      }
+    }
+    return new Response('',{status:409});
+  }
+  return {
+    register, running, hasWindow: id => windows.has(id), get dataDir() { return working; },
+    handle(req,url) {
+      if (!url.pathname.startsWith(route)) return null;
+      const result = queue.then(() => handle(req,url));
+      queue = result.catch(() => {});
+      return result.catch(error => new Response(error.message,{status:400,headers:noStore}));
+    },
+  };
+}

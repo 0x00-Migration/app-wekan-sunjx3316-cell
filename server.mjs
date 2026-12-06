@@ -2,7 +2,12 @@ import { chunkSize, packet, receiver } from './workers/protocol.mjs';
 import { startup } from './startup.mjs';
 import { backendHost } from './workers/backend-host.mjs';
 
-const { info, spawnWorker, onShutdown } = await backendHost(import.meta.url);
+const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
+let checkpoint;
+if (legacy && info.os === 'linux') {
+  const { createCheckpoint, volatileData } = await import('./workers/checkpoint.mjs');
+  if (await volatileData(info.dataDir)) checkpoint = createCheckpoint(info.dataDir,{stop:stopForSave,resume:resumeAfterSave});
+}
 
 const pending = new Map();
 const host = 'http://acde.local';
@@ -84,7 +89,7 @@ function start() {
     else if (type === 'error') finishRequest(id, new Error(message));
   });
   try {
-    worker = spawnWorker(new URL('./workers/release/' + exe, import.meta.url), [path, info.dataDir, host], {
+    worker = spawnWorker(new URL('./workers/release/' + exe, import.meta.url), [path, checkpoint?.dataDir ?? info.dataDir, host], {
       stdout(bytes) { try { decode(bytes); } catch (e) { fail(e.message); worker.terminate(); } },
       stderr(bytes) { console.log(new TextDecoder().decode(bytes).trimEnd()); },
       error(e) { if (token === generation) fail(e.message); }
@@ -99,6 +104,8 @@ async function forward(request, url) {
   const token = generation;
   let item;
   const response = new Promise((resolve, reject) => { item = { resolve, reject, method: request.method }; });
+  item.mutating = !['GET','HEAD','OPTIONS'].includes(request.method) &&
+    !/\/sockjs\/[^/]+\/[^/]+\/(xhr|xhr_streaming|jsonp)$/.test(url.pathname);
   let reader, uploadDone = !request.body;
   const isActive = () => pending.has(id) && token === generation;
   const abort = () => { void item.cancel(new Error('Request cancelled')); };
@@ -127,6 +134,7 @@ async function forward(request, url) {
     headers.delete('acde-window');
     headers.delete('acde-document');
     headers.delete('X-WeKan-Open');
+    headers.delete('X-WeKan-Checkpoint');
     await send({ type: 'request', id, method: request.method, path: url.pathname + url.search, headers: [...headers] }, undefined, isActive);
     if (!isActive()) return;
     if (request.body) {
@@ -149,6 +157,38 @@ async function forward(request, url) {
   })().catch(item.cancel);
   return response;
 }
+let retiring;
+function resumeAfterSave() {
+  if (retiring) { void retiring.then(resumeAfterSave, () => {}); return; }
+  if (!worker) start();
+}
+async function stopForSave() {
+  if (!worker) return;
+  const previous = phase;
+  phase = 'saving';
+  const limit = Date.now() + 10000;
+  while ([...pending.values()].some(item => item.mutating)) {
+    if (Date.now() > limit) { phase = previous; throw new Error('An upload or board change is still in progress'); }
+    await new Promise(resolve => setTimeout(resolve,50));
+  }
+  generation++;
+  interruptRequests('Saving WeKan');
+  const active = worker;
+  let timer;
+  retiring = (async () => {
+    await active.closeStdin().catch(() => active.terminate());
+    const result = await active.exited;
+    worker = undefined; phase = 'idle';
+    return result;
+  })().finally(() => { retiring = undefined; });
+  try {
+    const result = await Promise.race([
+      retiring,
+      new Promise((_,reject) => { timer = setTimeout(() => reject(new Error('WeKan services did not close')),15000); }),
+    ]);
+    if (result.code !== 0) throw new Error('WeKan services stopped unexpectedly');
+  } finally { clearTimeout(timer); }
+}
 async function retry() {
   if (phase !== 'failed') return;
   phase = 'starting';
@@ -167,6 +207,23 @@ async function retry() {
 const application = {
   async fetch(request) {
     const url = new URL(request.url);
+    if (checkpoint) {
+      const control = checkpoint.handle(request,url);
+      if (control) return control;
+      const id = request.headers.get('acde-window');
+      const initialDocument = id && !checkpoint.hasWindow(id) &&
+        (url.pathname === '/' || request.headers.get('accept')?.includes('text/html'));
+      if (request.method === 'GET' && (request.headers.has('acde-document') || initialDocument) && !request.headers.has('X-WeKan-Open')) {
+        const token = checkpoint.register(id);
+        if (token) return new Response(startup.replace('<title>WeKan</title>',
+          '<title>WeKan</title><meta name="wekan-checkpoint" content="' + token + '">'),
+          {headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+      }
+      if (!checkpoint.running()) {
+        if (url.pathname === '/__wekan/status') return Response.json({phase:'starting',progress:'install',message:''},{headers:{'cache-control':'no-store'}});
+        return new Response('WeKan is preparing local storage',{status:503,headers:{'retry-after':'1'}});
+      }
+    }
     if (phase === 'idle') start();
     if (url.pathname === '/__wekan/status') return Response.json({ phase, progress, message: lastError }, { headers: { 'cache-control': 'no-store' } });
     if (url.pathname === '/__wekan/retry') {

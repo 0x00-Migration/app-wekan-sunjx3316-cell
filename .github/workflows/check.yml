@@ -30,6 +30,7 @@ jobs:
       - run: acdev --version
       - run: bun install --frozen-lockfile
       - run: node scripts/verify-request-lifecycle.mjs
+      - run: node scripts/verify-private-checkpoint.mjs
       - run: node scripts/verify-startup-document.mjs
         env:
           CHROME_BIN: /usr/bin/google-chrome
@@ -48,6 +49,7 @@ jobs:
           du -sh .acde/backend/workers/release/meteor
       - run: test -s .acde/backend/public/wekan-tools.mjs
       - run: cmp public/wekan-tools.mjs .acde/web/wekan-tools.mjs
+      - run: cmp public/wekan-checkpoint.mjs .acde/web/wekan-checkpoint.mjs
       - run: acdev check .acde
       - name: Archive the installable package with executable permissions
         run: tar -czf wekan-linux-x64.acde.tar.gz .acde

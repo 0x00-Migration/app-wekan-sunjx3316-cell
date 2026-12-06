@@ -12,7 +12,7 @@
     800
   ],
   "heapMb": 512,
-  "capabilities": { "open": ["wekan"] },
+  "capabilities": { "open": ["wekan"], "fs": true },
   "optional": [],
   "services": [],
   "actions": [
@@ -58,6 +58,7 @@
     "lifetime": "app",
     "files": [
       "workers/backend-host.mjs",
+      "workers/checkpoint.mjs",
       "workers/bridge.mjs",
       "workers/protocol.mjs",
       "workers/services.mjs",
