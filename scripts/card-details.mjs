@@ -89,17 +89,11 @@ export async function details(page, state, run) {
     const panel = page.locator('.board-sidebar.is-open');
     const bounds = await panel.boundingBox();
     assert.ok(bounds, 'Label filter panel is visible in a short window');
-    await page.mouse.move(Math.round(bounds.x + bounds.width - 28), Math.round(bounds.y + bounds.height / 2));
-    const hit = () => label.evaluate(element => {
+    const hit = await label.evaluate(element => {
       const rect = element.getBoundingClientRect();
       return element.contains(document.elementFromPoint(rect.left + 24, rect.top + rect.height / 2));
     });
-    for (let attempt = 0; attempt < 8 && !await hit(); attempt++) {
-      await page.mouse.wheel(0,280);
-      await page.waitForTimeout(120);
-    }
-    assert.ok(await panel.evaluate(element => element.scrollTop > 0), 'The outer native sidebar receives wheel input');
-    assert.ok(await hit(), 'The original label checkbox can be reached by scrolling in a short window');
+    assert.ok(hit, 'The original label checkbox can be reached immediately in a short window');
     await label.click();
     await minicard(page,'Control '+run).waitFor({state:'hidden'});
     await minicard(page,'Review '+run).waitFor();
@@ -110,6 +104,9 @@ export async function details(page, state, run) {
     await label.click();
     await minicard(page,'Review '+run).waitFor();
     await minicard(page,'Control '+run).waitFor();
+    await page.mouse.move(Math.round(bounds.x + bounds.width - 28), Math.round(bounds.y + bounds.height / 2));
+    await page.mouse.wheel(0, 280);
+    await page.waitForFunction(() => document.querySelector('.board-sidebar.is-open').scrollTop > 0);
   } finally {
     await page.setViewportSize(viewport);
   }

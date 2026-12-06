@@ -71,6 +71,19 @@ html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) 
     z-index: 1;
     background: inherit;
   }
+  /* Put the existing label choices within reach before advanced filters in short windows. */
+  .js-board-sidebar-content:has(> .js-label-filter-mode) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .js-board-sidebar-content:has(> .js-label-filter-mode) > :not(.js-apply-filter-preset, .js-remove-filter-preset) {
+    grid-column: 1 / -1;
+  }
+  .js-board-sidebar-content:has(> .js-label-filter-mode) > .sidebar-view-title { order: -2; }
+  .js-board-sidebar-content > :is(h3:has(+ .js-label-filter-mode), .js-label-filter-mode, .js-label-filter-mode + .sidebar-list) {
+    order: -1;
+  }
+  .js-board-sidebar-content > .js-label-filter-mode { justify-self: start; }
 }
 @media (min-width: 801px) and (max-height: 820px) {
   /* Keep the member menu's original session actions below one scrolling list. */
