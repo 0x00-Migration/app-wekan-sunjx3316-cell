@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, statfs } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const roots = ['sqlite', 'state', 'attachments'];
@@ -77,6 +77,30 @@ export function createCheckpoint(data, {stop, resume}) {
   const issued = new Map();
   let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
   let index = 0, position = 0;
+  const marker = join(data,'wekan-workspace-v1');
+  const restoredFolder = join(data,'checkpoint-data');
+  async function remember(path) {
+    const tmp = marker + '.' + randomBytes(8).toString('hex');
+    try {
+      await writeFile(tmp, path === data ? 'root' : 'checkpoint-data',{mode:0o600,flag:'wx'});
+      await rename(tmp,marker);
+    } finally { await rm(tmp,{force:true}); }
+  }
+  async function liveWorkspace() {
+    const location = await readFile(marker,'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (location !== undefined) {
+      const path = location === 'root' ? data : location === 'checkpoint-data' ? restoredFolder : null;
+      if (!path || !(await lstat(path)).isDirectory()) throw new Error('The current WeKan workspace is unavailable');
+      return path;
+    }
+    // Retain pre-checkpoint app data and an already-published restore if the
+    // process stopped between its atomic directory rename and the marker write.
+    const path = await hasUserFiles(data) ? data : await hasUserFiles(restoredFolder) ? restoredFolder : null;
+    if (path) await remember(path);
+    return path;
+  }
   function register(id) {
     if (!/^\d+$/.test(id ?? '')) return null;
     if (issued.has(id)) return '';
@@ -106,16 +130,14 @@ export function createCheckpoint(data, {stop, resume}) {
     if (!windows.has(id)) return new Response('',{status:409});
     if (action === 'join') {
       if (stage === 'initial') {
-        owner = id;
-        stage = 'restore';
-        const restored = join(data,'checkpoint-data');
-        const existing = await hasUserFiles(data);
-        if (existing || await hasUserFiles(restored)) {
-          working = existing ? data : restored;
+        const live = await liveWorkspace();
+        if (live) {
+          working = live;
           stage = 'running';
-          owner = undefined;
           return response({action:'ready'});
         }
+        owner = id;
+        stage = 'restore';
       }
       return response({action:running() ? 'ready' : stage === 'restore' && owner === id ? 'restore' : 'wait'});
     }
@@ -195,11 +217,12 @@ export function createCheckpoint(data, {stop, resume}) {
       if (action === 'restored') {
         if (folder) {
           if (index !== files.length) throw new Error('Checkpoint data is incomplete');
-          working = join(data,'checkpoint-data');
+          working = restoredFolder;
           await rename(folder,working);
-          console.info('WeKan private checkpoint restored ('+files.length+' files)');
           folder = undefined;
+          console.info('WeKan private checkpoint restored ('+files.length+' files)');
         }
+        await remember(working);
         files = undefined; owner = undefined; stage = 'running';
         return response({action:'ready'});
       }

@@ -62,7 +62,7 @@ globalThis.fetch = (path,init) => {
   return manager.handle(req,new URL(req.url));
 };
 async function instance(data) {
-  await mkdir(data);
+  await mkdir(data,{recursive:true});
   manager = createCheckpoint(data,{async stop() { stopCount++; },resume() {}});
 }
 async function appWindow(id) {
@@ -109,6 +109,16 @@ try {
   assert.equal(manager.running(),false);
   assert.ok(maxChunk<=128*1024);
   const good = await readFile(privateFile);
+  // The old browser checkpoint can lag edits in the same still-live sandbox.
+  // A backend replacement must retain those files even with no other process memory.
+  const live = new DatabaseSync(join(first,'sqlite/wekan.sqlite'));
+  live.exec("INSERT INTO cards VALUES('not yet checkpointed')");
+  live.close();
+  await instance(first);
+  await appWindow(6);
+  const stillLive = new DatabaseSync(join(manager.dataDir,'sqlite/wekan.sqlite'),{readOnly:true});
+  assert.equal(stillLive.prepare('SELECT count(*) AS n FROM cards').get().n,2);
+  stillLive.close();
   const restored = join(root,'after-restart');
   await instance(restored);
   const c = await appWindow(3);
