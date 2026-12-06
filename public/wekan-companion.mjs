@@ -190,8 +190,11 @@ export async function openCompanion(path) {
   } catch (error) { peer.stop(); throw error; }
 }
 
-export function focusMainWindow() {
-  return companionMailbox?.send({ kind: 'focus-main' });
+export async function focusMainWindow() {
+  const activation = companionMailbox?.send({ kind: 'focus-main' });
+  try { await native.minimize(); }
+  catch { /* Some host sessions cannot minimize their only app frame. */ }
+  await activation;
 }
 
 export async function closeCompanions() {
@@ -304,7 +307,12 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
   }
   function receive(message) {
     if (message.kind === 'shutdown') { void leave(); return; }
-    if (message.kind === 'focus') { native.requestActivate(); return; }
+    if (message.kind === 'focus') {
+      native.show?.();
+      native.requestState('filled');
+      native.requestActivate();
+      return;
+    }
     const id = message.id;
     if (!id) return;
     if (droppedCalls.has(id)) {
