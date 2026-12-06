@@ -30,7 +30,7 @@ async function digest(path) {
   for await (const bytes of createReadStream(path)) hash.update(bytes);
   return hash.digest('hex');
 }
-async function filesAt(base) {
+async function filesAt(base, withHashes = true) {
   const files = [];
   async function visit(relative) {
     const path = join(base,relative);
@@ -42,7 +42,9 @@ async function filesAt(base) {
       if (entry.isDirectory()) await visit(name);
       else if (entry.isFile()) {
         const file = join(base,name);
-        files.push({name, size:(await lstat(file)).size, sha256:await digest(file)});
+        const entry = {name, size:(await lstat(file)).size};
+        if (withHashes) entry.sha256 = await digest(file);
+        files.push(entry);
       } else throw new Error('Unsupported file in WeKan data');
     }
   }
@@ -66,6 +68,30 @@ async function hasUserFiles(data) {
   }
   return false;
 }
+// A newly bootstrapped FerretDB already contains its initialized collections
+// and state.json. Neither file means an account or board was ever created.
+async function isFreshDatabase(data) {
+  const files = await filesAt(data,false);
+  if (!files.length) return true;
+  if (!files.some(file => file.name === 'sqlite/wekan.sqlite') ||
+      files.some(({name}) => !['state/state.json','sqlite/wekan.sqlite','sqlite/wekan.sqlite-shm','sqlite/wekan.sqlite-wal'].includes(name))) return false;
+  const moduleName = globalThis.Bun ? 'bun:sqlite' : 'node:sqlite';
+  const sqlite = await import(moduleName);
+  const file = join(data,'sqlite','wekan.sqlite');
+  let db;
+  try {
+    db = sqlite.Database ? new sqlite.Database(file,{readonly:true}) : new sqlite.DatabaseSync(file,{readOnly:true});
+    const lookup = db.prepare("SELECT name, table_name FROM _ferretdb_collections WHERE name IN ('users','boards')");
+    let tables;
+    try { tables = lookup.all(); } finally { lookup.finalize?.(); }
+    return tables.length === 2 && tables.every(({name,table_name}) => {
+      if (!new RegExp('^'+name+'_[a-f0-9]{8}$').test(table_name)) return false;
+      const rows = db.prepare('SELECT 1 FROM "'+table_name+'" LIMIT 1');
+      try { return !rows.get(); } finally { rows.finalize?.(); }
+    });
+  } catch { return false; }
+  finally { db?.close(); }
+}
 export async function volatileData(path) {
   return process.platform === 'linux' && (await statfs(path)).type === 0x01021994;
 }
@@ -77,6 +103,15 @@ export function createCheckpoint(data, {stop, resume}) {
   let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
   let index = 0, position = 0;
   const marker = join(data,'wekan-workspace-v1');
+  const baseFile = join(data,'wekan-private-base-v1.json');
+  const dirtyFile = join(data,'wekan-private-written-v1');
+  const newFile = join(data,'wekan-private-fresh-v1');
+  let baseVersion = null;
+  let dirty = false;
+  let fresh = false;
+  function noteWrite() {
+    if (!dirty) { writeFileSync(dirtyFile,'1',{mode:0o600}); dirty = true; }
+  }
   const restoredFolder = join(data,'checkpoint-data');
   const roster = join(data,'wekan-windows-v1.json');
   const tokenHash = token => createHash('sha256').update(token).digest('hex');
@@ -92,6 +127,16 @@ export function createCheckpoint(data, {stop, resume}) {
   }
   function activeCount() {
     return [...issued.values()].filter(window => window.state === 'active').length;
+  }
+  async function rememberVersion(value) {
+    if (value !== null && (typeof value !== 'string' || !value.length || value.length > 2048))
+      throw new Error('Invalid WeKan private file version');
+    const tmp = baseFile + '.' + randomBytes(8).toString('hex');
+    try {
+      await writeFile(tmp,JSON.stringify(value),{mode:0o600,flag:'wx'});
+      await rename(tmp,baseFile);
+      baseVersion = value;
+    } finally { await rm(tmp,{force:true}); }
   }
   async function remember(path) {
     const tmp = marker + '.' + randomBytes(8).toString('hex');
@@ -116,6 +161,10 @@ export function createCheckpoint(data, {stop, resume}) {
     return path;
   }
   async function initialize() {
+    const base = await readFile(baseFile,'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (base !== undefined) baseVersion = JSON.parse(base);
+    dirty = !!(await lstat(dirtyFile).catch(error => { if (error.code !== 'ENOENT') throw error; }));
+    fresh = !!(await lstat(newFile).catch(error => { if (error.code !== 'ENOENT') throw error; }));
     const previous = await readFile(roster,'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (previous) {
       for (const [id,window] of JSON.parse(previous)) {
@@ -179,6 +228,12 @@ export function createCheckpoint(data, {stop, resume}) {
         owner = id;
         try {
           await stop();
+          if ((baseVersion && !dirty) || (fresh && !baseVersion && await isFreshDatabase(working))) {
+            setWindow(id,window.hash,'closed');
+            stage = 'closed'; owner = undefined; files = undefined;
+            console.info('WeKan closed an unmodified workspace without replacing its private checkpoint');
+            return response({action:'close'});
+          }
           files = await filesAt(working);
           validate(files);
           if (Buffer.byteLength(JSON.stringify(files)) > maxManifest) throw new Error('Checkpoint manifest is too large');
@@ -188,13 +243,18 @@ export function createCheckpoint(data, {stop, resume}) {
         }
       }
       if (stage !== 'saving' || owner !== id) return response({action:'wait'});
-      return response({action:'save',files});
+      return response({action:'save',files,baseVersion,recovery:'wekan-conflict-'+randomBytes(16).toString('hex')+'.bin'});
     }
     if (owner !== id) return new Response('',{status:409});
     if (stage === 'saving') {
-      if (action === 'saved' || action === 'cancel-save') {
-        if (action === 'saved') console.info('WeKan private checkpoint committed ('+files.length+' files)');
-        if (action === 'saved') setWindow(id,window.hash,'closed');
+      if (action === 'saved' || action === 'preserved' || action === 'cancel-save') {
+        if (action === 'saved') {
+          await rememberVersion(JSON.parse((await boundedBody(req,4096)).toString('utf8')));
+          await rm(dirtyFile,{force:true}); dirty = false;
+          console.info('WeKan private checkpoint committed ('+files.length+' files)');
+        }
+        if (action === 'preserved') console.info('WeKan preserved an independent workspace without replacing the private checkpoint');
+        if (action !== 'cancel-save') setWindow(id,window.hash,'closed');
         owner = undefined; files = undefined;
         stage = activeCount() ? 'running' : 'closed';
         if (stage === 'running') resume();
@@ -242,6 +302,11 @@ export function createCheckpoint(data, {stop, resume}) {
         return response({action:'ok'});
       }
       if (action === 'restored') {
+        const version = JSON.parse((await boundedBody(req,4096)).toString('utf8'));
+        if (!folder && version === null) {
+          await writeFile(newFile,'1',{mode:0o600});
+          fresh = true;
+        }
         if (folder) {
           if (index !== files.length) throw new Error('Checkpoint data is incomplete');
           working = restoredFolder;
@@ -249,6 +314,7 @@ export function createCheckpoint(data, {stop, resume}) {
           folder = undefined;
           console.info('WeKan private checkpoint restored ('+files.length+' files)');
         }
+        await rememberVersion(version);
         await remember(working);
         files = undefined; owner = undefined; stage = 'running';
         return response({action:'ready'});
@@ -257,7 +323,7 @@ export function createCheckpoint(data, {stop, resume}) {
     return new Response('',{status:409});
   }
   return {
-    initialize, register, running, get dataDir() { return working; },
+    initialize, register, running, noteWrite, get dataDir() { return working; },
     handle(req,url) {
       if (!url.pathname.startsWith(route)) return null;
       const result = queue.then(() => handle(req,url));

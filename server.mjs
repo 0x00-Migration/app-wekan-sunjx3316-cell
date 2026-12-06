@@ -167,6 +167,10 @@ async function forward(request, url) {
   const response = new Promise((resolve, reject) => { item = { resolve, reject, method: request.method }; });
   item.mutating = !['GET','HEAD','OPTIONS'].includes(request.method) &&
     !/\/sockjs\/[^/]+\/[^/]+\/(xhr|xhr_streaming|jsonp)$/.test(url.pathname);
+  // Idle SockJS connects/subscriptions never edit a restored board. Unknown
+  // messages and large batches count as writes so their data is preserved.
+  let ddp = checkpoint && item.mutating && url.pathname.endsWith('/xhr_send') ? [] : null;
+  let inspectionBytes = 0;
   let reader, uploadDone = !request.body;
   const isActive = () => pending.has(id) && token === generation;
   const abort = () => { void item.cancel(new Error('Request cancelled')); };
@@ -191,6 +195,7 @@ async function forward(request, url) {
   }
   request.signal?.addEventListener('abort', abort, { once: true });
   (async () => {
+    if (checkpoint && item.mutating && !ddp) checkpoint.noteWrite();
     const headers = new Headers(request.headers);
     headers.delete('acde-window');
     headers.delete('acde-document');
@@ -209,12 +214,25 @@ async function forward(request, url) {
           reader = undefined;
           break;
         }
+        if (ddp) {
+          inspectionBytes += value.length;
+          if (inspectionBytes <= 65536) ddp.push(Buffer.from(value));
+          else { checkpoint.noteWrite(); ddp = null; }
+        }
         for (let pos = 0; pos < value.length && isActive(); pos += chunkSize) {
           await send({ type: 'body', id }, value.subarray(pos, pos + chunkSize), isActive);
         }
       }
     }
-    if (isActive()) await send({ type: 'end', id }, undefined, isActive);
+    if (isActive()) {
+      if (ddp) {
+        try {
+          const messages = JSON.parse(Buffer.concat(ddp).toString('utf8'));
+          if (messages.some(text => !['connect','sub','unsub','ping','pong'].includes(JSON.parse(text).msg))) checkpoint.noteWrite();
+        } catch { checkpoint.noteWrite(); }
+      }
+      await send({ type: 'end', id }, undefined, isActive);
+    }
   })().catch(item.cancel);
   return response;
 }

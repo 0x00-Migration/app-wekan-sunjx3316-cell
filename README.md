@@ -30,6 +30,8 @@
 
 需要备份时，先正常关闭 WeKan 的所有窗口。在使用内存后端的 1.2.3 会话中，复制 WeKan 应用私有文件根中的 `wekan-checkpoint-v1.bin`，恢复时在关窗状态下将完整文件放回原处。使用持久后端目录的宿主可一起复制 `sqlite/`、`state/` 和 `attachments/`。SQLite 保存账号和看板记录，`state/` 保存 FerretDB 的运行状态，`attachments/` 是 WeKan 的文件存储目录。恢复时，将这三个目录放回同一层级再启动。
 
+如果两个独立后端分别修改了同一份备份，第一个成功保存的版本保留在 `wekan-checkpoint-v1.bin`。另一个窗口会显示其独立副本 `wekan-conflict-….bin` 的实际文件名。记下文件名并关闭窗口。要查看该副本，先在所有窗口关闭时备份现有主文件，再将独立副本复制为 `wekan-checkpoint-v1.bin`，重新打开并登录。两份文件各自包含一套完整的数据库与附件。
+
 ## 开发预检（Q7）
 
 赛事 FAQ Q15 统一使用 acdev 1.2.3 稳定版。当前 CI 在 GitHub Ubuntu 24.04 上使用校验过的官方 1.2.3 CLI 和原生运行时，覆盖成品原生启动、原生双窗和浏览器两轮预检。`acdev check` 和 `acdev build` 也在同一版工具上执行。[赛事规则与 FAQ](https://0x00.community/zh-CN/events/star-hunter/)

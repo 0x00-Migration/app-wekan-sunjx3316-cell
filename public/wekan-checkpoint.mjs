@@ -24,7 +24,7 @@ export async function attach(token) {
     try { header = await fs.readRange('private',path,0,9); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      await call('restored');
+      await call('restored','null');
       return;
     }
     const first = Uint8Array.from(header.data);
@@ -52,13 +52,13 @@ export async function attach(token) {
       } while (offset < file.size);
     }
     if (cursor !== header.size) throw new Error('Unexpected bytes in WeKan checkpoint');
-    await call('restored');
+    await call('restored',JSON.stringify(header.version));
   }
-  async function save(files) {
+  async function save(files,destination,options) {
     const json = new TextEncoder().encode(JSON.stringify(files));
     const header = new Uint8Array(9 + json.length);
     header.set(magic); new DataView(header.buffer).setUint32(5,json.length); header.set(json,9);
-    const {id} = await fs.openWrite('private',path,{create:'always'});
+    const {id} = await fs.openWrite('private',destination,options);
     let cursor = 0;
     try {
       await fs.writeChunk(id,0,header);
@@ -73,7 +73,7 @@ export async function attach(token) {
         }
       }
       await fs.truncateWrite(id,cursor);
-      await fs.commitWrite(id);
+      return (await fs.commitWrite(id)).version;
     } catch (error) {
       await fs.abortWrite(id).catch(() => {});
       throw error;
@@ -105,8 +105,22 @@ export async function attach(token) {
       }
       if (result.action === 'save') {
         notice(zh ? '正在保存本机看板和附件…' : 'Saving boards and attachments on this device…');
-        await save(result.files);
-        await call('saved');
+        const options = result.baseVersion === null ? {create:'new'} : {create:'never',ifVersion:result.baseVersion};
+        try {
+          const version = await save(result.files,path,options);
+          await call('saved',JSON.stringify(version));
+        } catch (error) {
+          if (!['EEXIST','ECONFLICT','ENOENT'].includes(error.code)) throw error;
+          // Another independent app host has published since this workspace
+          // started. Keep both real databases intact, including attachment bytes.
+          const alternate = result.recovery;
+          await save(result.files,alternate,{create:'new'});
+          await call('preserved');
+          await fs.delete('private',keyPath).catch(() => {});
+          notice((zh ? '另一窗口已保存。请记下此副本的文件名，再关闭窗口。独立副本：' : 'Another window saved first. Note this file name, then close the window. This workspace was saved separately as ') + alternate);
+          allowClose = true;
+          return;
+        }
       } else if (result.action !== 'close') throw new Error('Unexpected close response');
       allowClose = true;
       await fs.delete('private',keyPath).catch(() => {});

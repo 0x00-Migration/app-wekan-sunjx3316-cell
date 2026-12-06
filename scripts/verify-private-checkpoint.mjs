@@ -9,25 +9,38 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createCheckpoint } from '../workers/checkpoint.mjs';
 
 const root = await mkdtemp(join(tmpdir(),'wekan-checkpoint-test-'));
-const privateFile = join(root,'private.bin');
-const handles = new Map(), clients = new Map(), hosts = new Map();
+let privateFile = join(root,'private.bin');
+const handles = new Map(), clients = new Map(), hosts = new Map(), routes = new Map(), versions = new Map();
+const destination = name => name === 'wekan-checkpoint-v1.bin' ? privateFile : join(root,name);
+const conflict = code => Object.assign(new Error(code),{code});
+function compare(path,options) {
+  const version = versions.get(path);
+  if (options.create === 'new' && version) throw conflict('EEXIST');
+  if (options.create === 'never' && !version) throw conflict('ENOENT');
+  if (options.ifVersion !== undefined && version !== options.ifVersion) throw conflict('ECONFLICT');
+}
 let key = 0, maxChunk = 0, failCommit = false, manager, stopCount = 0;
 const finder = {
   async writeFile(_root,name,text) { await writeFile(join(root,name),text); },
   async readText(_root,name) { return {text:await readFile(join(root,name),'utf8')}; },
   async delete(_root,name) { await rm(join(root,name)); },
-  async readRange(_root,_name,offset,size) {
-    const f = await open(privateFile,'r');
+  async readRange(_root,name,offset,size,options={}) {
+    const path = destination(name);
+    compare(path,options);
+    const f = await open(path,'r');
     try {
       const b = Buffer.alloc(size);
       const {bytesRead} = await f.read(b,0,size,offset);
-      return {data:b.subarray(0,bytesRead),size:(await f.stat()).size,version:'test'};
+      return {data:b.subarray(0,bytesRead),size:(await f.stat()).size,version:versions.get(path)};
     } finally { await f.close(); }
   },
-  async openWrite(_root,_name,options) {
-    assert.equal(options.create,'always');
+  async openWrite(_root,name,options) {
+    const dest = destination(name);
+    assert.ok(['new','never'].includes(options.create));
+    assert.equal(options.create==='never',typeof options.ifVersion==='string');
+    compare(dest,options);
     const id = ++key, path = join(root,'temp-'+id);
-    handles.set(id,{file:await open(path,'wx'),path}); return {id};
+    handles.set(id,{file:await open(path,'wx'),path,dest,options}); return {id};
   },
   async writeChunk(id,pos,bytes) {
     maxChunk = Math.max(maxChunk,bytes.length);
@@ -38,7 +51,11 @@ const finder = {
   async commitWrite(id) {
     if (failCommit) throw new Error('synthetic private-storage interruption');
     const h = handles.get(id);
-    await h.file.close(); await rename(h.path,privateFile); handles.delete(id);
+    compare(h.dest,h.options);
+    const version = String(id);
+    versions.set(h.dest,version);
+    await h.file.close(); await rename(h.path,h.dest); handles.delete(id);
+    return {version};
   },
   async abortWrite(id) {
     const h = handles.get(id);
@@ -60,14 +77,14 @@ globalThis.fetch = (path,init) => {
   const headers = new Headers(init.headers), token = headers.get('X-WeKan-Checkpoint');
   headers.set('acde-window',clients.get(token) || 'unknown');
   const req = new Request('http://acde.local'+path,{...init,headers});
-  return manager.handle(req,new URL(req.url));
+  return (routes.get(token) || manager).handle(req,new URL(req.url));
 };
 async function instance(data) {
   await mkdir(data,{recursive:true});
   manager = createCheckpoint(data,{async stop() { stopCount++; },resume() {}});
   await manager.initialize();
 }
-async function appWindow(id) {
+async function appWindow(id, isolated=false) {
   const host = {
     id,
     on(_name, callback) { this.before = callback; return () => { this.before = undefined; }; },
@@ -76,6 +93,7 @@ async function appWindow(id) {
   hosts.set(id,host);
   const token = manager.register(String(id));
   clients.set(token,String(id));
+  if (isolated) routes.set(token,manager);
   const {attach} = await import('../public/wekan-checkpoint.mjs?id='+id);
   await attach(token);
   return host;
@@ -138,6 +156,7 @@ try {
   assert.equal(checksum(await readFile(join(manager.dataDir,'attachments/photos/card.png'))),checksum(bytes));
   assert.equal((await stat(join(manager.dataDir,'state/empty'))).size,0);
   const d = await appWindow(4);
+  manager.noteWrite();
   const stopsBeforeClose = stopCount;
   failCommit = true;
   assert.equal(c.before(),false);
@@ -156,5 +175,55 @@ try {
   await instance(join(root,'corrupt'));
   await assert.rejects(appWindow(5),/checksum mismatch/);
   assert.equal(manager.running(),false);
+  for (const richFirst of [true,false]) {
+    const suffix = richFirst ? 20 : 30;
+    privateFile = join(root,'snapshot-'+suffix);
+    async function freshHost(id, populated) {
+      const data = join(root,'guest-'+id);
+      await instance(data);
+      const page = await appWindow(id,true);
+      await mkdir(join(data,'sqlite'),{recursive:true});
+      const database = new DatabaseSync(join(data,'sqlite','wekan.sqlite'));
+      database.exec("CREATE TABLE _ferretdb_collections(name,table_name);CREATE TABLE users_5e7cc513(id);CREATE TABLE boards_7c666488(title); INSERT INTO _ferretdb_collections VALUES('users','users_5e7cc513'),('boards','boards_7c666488')");
+      if (populated) {
+        database.exec("INSERT INTO users_5e7cc513 VALUES(1); INSERT INTO boards_7c666488 VALUES('Retained board')");
+        manager.noteWrite();
+      }
+      database.close();
+      return page;
+    }
+    const rich = await freshHost(suffix,true), empty = await freshHost(suffix+1,false);
+    for (const window of richFirst ? [rich,empty] : [empty,rich]) {
+      assert.equal(window.before(),false);
+      await until(()=>window.closed);
+    }
+    await instance(join(root,'reopen-'+suffix));
+    await appWindow(suffix+2,true);
+    const db = new DatabaseSync(join(manager.dataDir,'sqlite','wekan.sqlite'),{readOnly:true});
+    assert.equal(db.prepare('SELECT title FROM boards_7c666488').get().title,'Retained board');
+    db.close();
+  }
+  const firstBranch=manager, firstWindow=hosts.get(32);
+  await instance(join(root,'separate-writer'));
+  const otherWindow=await appWindow(40,true);
+  for (const [writer,title] of [[manager,'Independent edit'],[firstBranch,'Primary edit']]) {
+    const db = new DatabaseSync(join(writer.dataDir,'sqlite','wekan.sqlite'));
+    db.prepare('INSERT INTO boards_7c666488 VALUES(?)').run(title);
+    db.close(); writer.noteWrite();
+  }
+  assert.equal(firstWindow.before(),false); await until(()=>firstWindow.closed);
+  const committed = await readFile(privateFile);
+  assert.equal(otherWindow.before(),false);
+  await until(()=>message.includes('saved separately as'));
+  assert.deepEqual(await readFile(privateFile),committed);
+  const recovery = message.split(' ').at(-1);
+  assert.match(recovery,/^wekan-conflict-[a-f0-9-]+\.bin$/);
+  privateFile = destination(recovery);
+  await instance(join(root,'conflict-readback'));
+  await appWindow(41,true);
+  const branch = new DatabaseSync(join(manager.dataDir,'sqlite','wekan.sqlite'),{readOnly:true});
+  assert.deepEqual(branch.prepare('SELECT title FROM boards_7c666488 ORDER BY title').all().map(r=>r.title),['Independent edit','Retained board']);
+  branch.close();
+  console.log('Independent fresh and populated hosts close in either order; a competing edited database survives in a separately restorable archive.');
   console.log('Restored live window credentials, simultaneous close, real SQLite and multi-chunk attachment restore, failed commit retry, and corrupt-checkpoint rejection passed.');
 } finally { await rm(root,{recursive:true,force:true,maxRetries:3}); }
