@@ -31,6 +31,32 @@ html body.has-ui-font,
 html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) {
   font-family: var(--wekan-ui-font), "WeKan CJK" !important;
 }
+@media (max-height: 820px) {
+  section.auth-layout {
+    flex-shrink: 0;
+    justify-content: flex-start;
+  }
+  section.auth-layout > .at-form-landing-logo {
+    height: 0;
+    margin: 8px 0 0;
+    overflow: hidden;
+  }
+  section.auth-layout > img, section.auth-layout > a > img {
+    width: auto;
+    height: 64px;
+    max-width: 90vw;
+    object-fit: contain;
+  }
+  section.auth-layout > br { display: none; }
+  section.auth-layout[role="main"] {
+    box-sizing: border-box;
+    max-height: calc(100vh - 84px);
+    padding: 8px 0 12px;
+    overflow-y: auto;
+  }
+  section.auth-layout[role="main"] > * { flex-shrink: 0; }
+  .auth-bottom-space { height: 8px; }
+}
 </style>`;
 let worker, phase = 'idle', lastError = '', nextId = 0, generation = 0;
 let progress = 'install';

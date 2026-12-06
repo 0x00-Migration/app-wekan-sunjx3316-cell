@@ -53,6 +53,23 @@ async function register(page, name, secret) {
   await page.locator('#at-btn').click();
   await page.locator('.js-add-board:visible').first().waitFor({timeout:45000});
 }
+async function checkShortAccountForm(page) {
+  await page.setViewportSize({width:1280,height:640});
+  const reset = page.getByRole('link',{name:/forgot.*password/i});
+  for (const control of [page.locator('#at-btn'),reset,page.locator('#at-signUp')]) {
+    assert.ok(await control.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > innerHeight) return false;
+      const hit = document.elementFromPoint(rect.x + rect.width/2,rect.y + rect.height/2);
+      return hit === element || element.contains(hit);
+    }), 'A sign-in, password-reset or registration control is clipped at 1280 × 640');
+  }
+  await page.screenshot({path:output+'/short-account-form.png'});
+  await reset.click();
+  await page.locator('#at-field-email').waitFor();
+  await page.goto(origin);
+  await page.locator('#at-signUp').waitFor();
+}
 async function createBoard() {
   const addBoard = a.locator('.js-add-board:visible').first().getByRole('button');
   await addBoard.focus();
@@ -167,8 +184,11 @@ try {
   await a.goto(origin);
   await a.locator('#at-signUp').waitFor({timeout:150000});
   if (mode === 'create') {
+    step = 'use the original account controls in a 1280 × 640 window';
+    await checkShortAccountForm(a);
     step = 'register the original account';
     await register(a, username, password);
+    await a.setViewportSize({width:1440,height:960});
     results.registration = true;
   } else {
     step = 'log in with the original account password';
