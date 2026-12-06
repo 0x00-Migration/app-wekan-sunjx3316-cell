@@ -24,7 +24,8 @@ const finder = {
       return {data:b.subarray(0,bytesRead),size:(await f.stat()).size,version:'test'};
     } finally { await f.close(); }
   },
-  async openWrite() {
+  async openWrite(_root,_name,options) {
+    assert.equal(options.create,'always');
     const id = ++key, path = join(root,'temp-'+id);
     handles.set(id,{file:await open(path,'wx'),path}); return {id};
   },
@@ -64,6 +65,7 @@ globalThis.fetch = (path,init) => {
 async function instance(data) {
   await mkdir(data,{recursive:true});
   manager = createCheckpoint(data,{async stop() { stopCount++; },resume() {}});
+  await manager.initialize();
 }
 async function appWindow(id) {
   const host = {
@@ -99,6 +101,13 @@ try {
   db.close();
   await writeFile(join(first,'attachments/photos/card.png'),bytes);
   await writeFile(join(first,'state/empty'),'');
+  // Native navigation may replace just the backend. Both windows keep their
+  // original close handlers and credentials, without a fresh join or login.
+  manager.register('77'); // A requested document that never reached its close hook.
+  await instance(first);
+  assert.equal(manager.running(),true);
+  assert.equal(manager.register('1'),'');
+  assert.equal(manager.register('2'),'');
   assert.equal(a.before(),false);
   await until(()=>a.closed);
   assert.equal(stopCount,0);
@@ -147,5 +156,5 @@ try {
   await instance(join(root,'corrupt'));
   await assert.rejects(appWindow(5),/checksum mismatch/);
   assert.equal(manager.running(),false);
-  console.log('Two windows, final close, real SQLite and multi-chunk attachment restore, failed commit retry, and corrupt-checkpoint rejection passed.');
+  console.log('Restored live window credentials, simultaneous close, real SQLite and multi-chunk attachment restore, failed commit retry, and corrupt-checkpoint rejection passed.');
 } finally { await rm(root,{recursive:true,force:true,maxRetries:3}); }

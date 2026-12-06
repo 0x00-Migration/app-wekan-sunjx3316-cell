@@ -6,7 +6,10 @@ const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.
 let checkpoint;
 if (legacy && info.os === 'linux') {
   const { createCheckpoint, volatileData } = await import('./workers/checkpoint.mjs');
-  if (await volatileData(info.dataDir)) checkpoint = createCheckpoint(info.dataDir,{stop:stopForSave,resume:resumeAfterSave});
+  if (await volatileData(info.dataDir)) {
+    checkpoint = createCheckpoint(info.dataDir,{stop:stopForSave,resume:resumeAfterSave});
+    await checkpoint.initialize();
+  }
 }
 
 const pending = new Map();

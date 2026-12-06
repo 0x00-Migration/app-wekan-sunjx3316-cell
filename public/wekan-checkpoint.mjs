@@ -58,7 +58,7 @@ export async function attach(token) {
     const json = new TextEncoder().encode(JSON.stringify(files));
     const header = new Uint8Array(9 + json.length);
     header.set(magic); new DataView(header.buffer).setUint32(5,json.length); header.set(json,9);
-    const {id} = await fs.openWrite('private',path,{create:true});
+    const {id} = await fs.openWrite('private',path,{create:'always'});
     let cursor = 0;
     try {
       await fs.writeChunk(id,0,header);

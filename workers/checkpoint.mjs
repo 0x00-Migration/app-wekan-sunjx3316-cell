@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -73,12 +73,26 @@ export async function volatileData(path) {
 // All control transitions run in order. Only the native window that received a
 // document token can transfer bytes, and only while it owns a save or restore.
 export function createCheckpoint(data, {stop, resume}) {
-  const windows = new Map();
   const issued = new Map();
   let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
   let index = 0, position = 0;
   const marker = join(data,'wekan-workspace-v1');
   const restoredFolder = join(data,'checkpoint-data');
+  const roster = join(data,'wekan-windows-v1.json');
+  const tokenHash = token => createHash('sha256').update(token).digest('hex');
+  function setWindow(id, hash, state) {
+    const proposed = new Map(issued);
+    proposed.set(id,{hash,state});
+    const tmp = roster + '.' + randomBytes(8).toString('hex');
+    try {
+      writeFileSync(tmp,JSON.stringify([...proposed]),{mode:0o600,flag:'wx'});
+      renameSync(tmp,roster);
+      issued.set(id,{hash,state});
+    } finally { rmSync(tmp,{force:true}); }
+  }
+  function activeCount() {
+    return [...issued.values()].filter(window => window.state === 'active').length;
+  }
   async function remember(path) {
     const tmp = marker + '.' + randomBytes(8).toString('hex');
     try {
@@ -101,12 +115,26 @@ export function createCheckpoint(data, {stop, resume}) {
     if (path) await remember(path);
     return path;
   }
+  async function initialize() {
+    const previous = await readFile(roster,'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (previous) {
+      for (const [id,window] of JSON.parse(previous)) {
+        if (!/^\d+$/.test(id) || !/^[a-f0-9]{64}$/.test(window.hash) ||
+            !['issued','active','closed'].includes(window.state)) throw new Error('Invalid WeKan window roster');
+        issued.set(id,window);
+      }
+    }
+    const live = await liveWorkspace();
+    if (live) {
+      working = live;
+      stage = issued.size && !activeCount() ? 'closed' : 'running';
+    }
+  }
   function register(id) {
     if (!/^\d+$/.test(id ?? '')) return null;
     if (issued.has(id)) return '';
     const token = randomBytes(32).toString('hex');
-    issued.set(id,token); windows.set(id,token);
-    if (stage === 'closed') stage = 'running';
+    setWindow(id,tokenHash(token),'issued');
     return token;
   }
   const running = () => stage === 'running';
@@ -120,22 +148,21 @@ export function createCheckpoint(data, {stop, resume}) {
   async function handle(req, url) {
     const action = url.pathname.slice(route.length);
     const id = req.headers.get('acde-window');
-    if (req.method !== 'POST' || !issued.has(id) || req.headers.get('x-wekan-checkpoint') !== issued.get(id))
+    const window = issued.get(id), token = req.headers.get('x-wekan-checkpoint');
+    if (req.method !== 'POST' || !window || !/^[a-f0-9]{64}$/.test(token ?? '') || tokenHash(token) !== window.hash)
       return new Response('',{status:403});
-    if (action === 'rejoin') {
-      windows.set(id,issued.get(id));
+    if (action === 'rejoin' || (action === 'join' && window.state === 'issued')) {
+      setWindow(id,window.hash,'active');
       if (stage === 'closed') { stage = 'running'; resume(); }
-      return response({action:'ok'});
+      if (action === 'rejoin') return response({action:'ok'});
     }
-    if (!windows.has(id)) return new Response('',{status:409});
+    if (action === 'close' && window.state === 'issued') {
+      setWindow(id,window.hash,'closed');
+      return response({action:'close'});
+    }
+    if (issued.get(id).state !== 'active') return new Response('',{status:409});
     if (action === 'join') {
       if (stage === 'initial') {
-        const live = await liveWorkspace();
-        if (live) {
-          working = live;
-          stage = 'running';
-          return response({action:'ready'});
-        }
         owner = id;
         stage = 'restore';
       }
@@ -143,8 +170,8 @@ export function createCheckpoint(data, {stop, resume}) {
     }
     if (action === 'close') {
       if (stage === 'restore' && owner === id) await cancelRestore();
-      if (stage !== 'saving' && (windows.size > 1 || stage === 'initial')) {
-        windows.delete(id);
+      if (stage !== 'saving' && (activeCount() > 1 || stage === 'initial')) {
+        setWindow(id,window.hash,'closed');
         return response({action:'close'});
       }
       if (running()) {
@@ -167,10 +194,10 @@ export function createCheckpoint(data, {stop, resume}) {
     if (stage === 'saving') {
       if (action === 'saved' || action === 'cancel-save') {
         if (action === 'saved') console.info('WeKan private checkpoint committed ('+files.length+' files)');
-        if (action === 'saved') windows.delete(id);
+        if (action === 'saved') setWindow(id,window.hash,'closed');
         owner = undefined; files = undefined;
-        stage = windows.size ? 'running' : 'closed';
-        if (windows.size) resume();
+        stage = activeCount() ? 'running' : 'closed';
+        if (stage === 'running') resume();
         return response({action:'ok'});
       }
       if (action === 'read') {
@@ -230,7 +257,7 @@ export function createCheckpoint(data, {stop, resume}) {
     return new Response('',{status:409});
   }
   return {
-    register, running, get dataDir() { return working; },
+    initialize, register, running, get dataDir() { return working; },
     handle(req,url) {
       if (!url.pathname.startsWith(route)) return null;
       const result = queue.then(() => handle(req,url));
