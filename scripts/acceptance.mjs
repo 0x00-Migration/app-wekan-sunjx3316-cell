@@ -147,30 +147,41 @@ async function exerciseBoard(boardURL) {
   await addCard(todo,subject);
   await list(b,todo).locator('.js-minicard',{hasText:subject}).waitFor({timeout:30000});
   results.liveCreate = true;
+  step = 'drag the new card onto the destination list in the first window';
   const card = list(a,todo).locator('.js-minicard',{hasText:subject});
   const handle = card.locator('.handle:visible').first();
-  const from = await (await handle.count() ? handle : card.locator('.minicard-title-text:visible').first()).boundingBox();
-  const to = await list(a,done).locator('.js-minicard').first().boundingBox();
-  assert.ok(from && to);
+  const grab = await handle.count() ? handle : card.locator('.minicard-title-text:visible').first();
+  const destination = list(a,done).locator('.js-list-header .list-header-name').first();
+  const realMovedCard = page => list(page,done).locator('.js-minicard:not(.placeholder)',{hasText:subject});
+  await a.bringToFront();
+  await destination.scrollIntoViewIfNeeded();
+  await grab.hover();
+  const from = await grab.boundingBox();
+  assert.ok(from,'The card drag handle has no bounds');
   const sx = from.x + from.width/2, sy = from.y + from.height/2;
-  const tx = to.x + to.width/2, ty = to.y + to.height - 6;
   await a.mouse.move(sx,sy);
   await a.mouse.down();
-  await a.mouse.move(sx,sy+12,{steps:5});
-  for (let n = 1; n <= 16; n++) {
-    await a.mouse.move(sx + (tx-sx)*n/16,sy + (ty-sy)*n/16,{steps:2});
-    await a.waitForTimeout(18);
+  try {
+    await a.mouse.move(sx,sy+12,{steps:5});
+    await a.locator('.js-minicard.ui-sortable-helper').filter({hasText:subject}).waitFor({timeout:5000});
+    // WeKan accepts a drop on a list header. Its identity remains stable as
+    // Sortable inserts and removes placeholders among the cards underneath.
+    const to = await destination.boundingBox();
+    assert.ok(to,'The destination list title has no bounds');
+    await a.mouse.move(to.x + to.width/2,to.y + to.height/2,{steps:24});
+  } finally {
+    await a.mouse.up();
   }
-  await a.mouse.move(tx,ty+2,{steps:3});
-  await a.waitForTimeout(90);
-  await a.mouse.up();
-  await list(b,done).locator('.js-minicard',{hasText:subject}).waitFor({timeout:30000});
+  await realMovedCard(a).waitFor({timeout:30000});
+  assert.equal(await card.count(),0,'The original window still shows the card in the source list');
+  step = 'observe the moved card in the second window without reloading';
+  await realMovedCard(b).waitFor({timeout:30000});
   assert.equal(await list(b,todo).locator('.js-minicard',{hasText:subject}).count(),0);
   results.liveDrag = true;
   results.polls = polls;
   assert.ok(polls > 0,'Second window must receive real SockJS requests');
   await a.reload();
-  await list(a,done).locator('.js-minicard',{hasText:subject}).waitFor({timeout:45000});
+  await realMovedCard(a).waitFor({timeout:45000});
   results.reload = true;
   await a.screenshot({path:output+'/board-'+run+'.png'});
   step = 'set card details, upload an attachment and cycle the label filter';
