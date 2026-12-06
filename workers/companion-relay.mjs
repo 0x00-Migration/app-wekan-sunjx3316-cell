@@ -41,6 +41,11 @@ function copyHeaders(entries, target, outgoing) {
   const hop = new Set((source.get('connection') || '').toLowerCase().split(',').map(v => v.trim()));
   const result = new Headers();
   for (let [name,value] of source) {
+    if (outgoing && name === 'x-wekan-document' && value === '1' &&
+        source.get('content-type')?.includes('text/html')) {
+      result.set(name,value);
+      continue;
+    }
     if (dropped.has(name) || hop.has(name) || /^(acde-|x-acde-|x-wekan-|x-forwarded-|sec-|proxy-)/i.test(name)) continue;
     if (outgoing && name === 'location') {
       const redirect = new URL(value, target);

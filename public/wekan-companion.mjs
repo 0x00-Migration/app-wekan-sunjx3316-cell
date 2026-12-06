@@ -28,21 +28,30 @@ function localTarget(path) {
   return url;
 }
 
-async function copyResponse(mailbox, id, response) {
+async function copyResponse(mailbox, id, method, response) {
   const headers = [...response.headers].filter(([name]) =>
     !/^(?:set-cookie2?|content-length|content-encoding|transfer-encoding)$/i.test(name));
   await mailbox.send({ kind: 'headers', id, status: response.status, headers });
-  if (response.body) {
+  async function sendBody(bytes) {
+    for (let offset = 0; offset < bytes.length; offset += frame) {
+      await mailbox.send({ kind: 'body', id, bytes: encodePeerBytes(bytes.subarray(offset, offset + frame)) });
+    }
+  }
+  if (response.body?.getReader) {
     const reader = response.body.getReader();
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        for (let offset = 0; offset < value.length; offset += frame) {
-          await mailbox.send({ kind: 'body', id, bytes: encodePeerBytes(value.subarray(offset, offset + frame)) });
-        }
+        await sendBody(value);
       }
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } else if (method !== 'HEAD' && ![204, 205, 304].includes(response.status)) {
+    const limit = 64 * 1024 * 1024;
+    if (Number(response.headers.get('content-length')) > limit) throw new Error('WeKan response is too large');
+    const body = new Uint8Array(await response.arrayBuffer());
+    if (body.length > limit) throw new Error('WeKan response is too large');
+    await sendBody(body);
   }
   await mailbox.send({ kind: 'end', id });
 }
@@ -66,7 +75,7 @@ function ownerPeer(token, path) {
         signal: job.abort.signal,
       });
       if (response.type === 'opaqueredirect') throw new Error('The WeKan response redirected');
-      await copyResponse(state.mailbox, job.id, response);
+      await copyResponse(state.mailbox, job.id, job.method, response);
     } catch {
       if (!job.abort.signal.aborted)
         await state.mailbox.send({ kind: 'fail', id: job.id }).catch(() => {});

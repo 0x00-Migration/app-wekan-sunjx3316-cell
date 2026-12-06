@@ -67,6 +67,20 @@ test('SockJS xhr_streaming delivers its first event while the HTTP response rema
   assert.deepEqual(await f.next(),{kind:'cancel',id:task.id});
   assert.equal((await f.control('body',task.id,'more')).status,410);
 });
+
+test('the trusted HTML handoff preserves its document marker without accepting a client marker', async t => {
+  const f = setup(t);
+  const result = f.request('/b/board/example', { headers: { accept: 'text/html', 'X-WeKan-Document': '1' } });
+  const job = await f.next();
+  assert.deepEqual(job.headers, [['accept', 'text/html']]);
+  assert.equal((await f.head(job.id, 200, [['content-type', 'text/html'], ['x-wekan-document', '1']])).status, 204);
+  const document = await result;
+  assert.equal(document.headers.get('X-WeKan-Document'), '1');
+  const html = document.text();
+  assert.equal((await f.control('body', job.id, '<html><title>WeKan</title></html>')).status, 204);
+  await f.control('end', job.id);
+  assert.match(await html, /<title>WeKan<\/title>/);
+});
 test('foreign windows, origins, control URLs and external redirects cannot use the companion',async t=>{
   const f=setup(t);
   for(const target of ['/__wekan/status','/version','/__acde/secret','/_desktop/settings','https://external.invalid/','//external.invalid/',
