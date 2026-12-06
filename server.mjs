@@ -60,18 +60,16 @@ html body.has-ui-font :is(button, input, textarea, select, .wekan-form-control) 
   section.auth-layout[role="main"] > * { flex-shrink: 0; }
   .auth-bottom-space { height: 8px; }
   .board-sidebar.is-open:has(.js-label-filter-mode) {
-    display: flex;
-    flex-direction: column;
-    height: min(100%, calc(100vh - 104px));
-    overflow: hidden !important;
-  }
-  .board-sidebar.is-open:has(.js-label-filter-mode) > .sidebar-actions { flex: 0 0 auto; }
-  .board-sidebar.is-open:has(.js-label-filter-mode) > .sidebar-content {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
+    max-height: calc(100vh - var(--wekan-header-height, 104px));
+    overflow-y: scroll !important;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+  }
+  .board-sidebar.is-open:has(.js-label-filter-mode) > .sidebar-actions {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: inherit;
   }
 }
 @media (min-width: 801px) and (max-height: 820px) {

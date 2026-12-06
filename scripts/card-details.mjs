@@ -86,10 +86,10 @@ export async function details(page, state, run) {
     await page.setViewportSize({width:1280,height:640});
     await page.locator('.js-open-filter-view:visible').first().click();
     const label = page.locator('.js-toggle-label-filter:visible').filter({hasText:mark});
-    const panel = page.locator('.board-sidebar.is-open .sidebar-content');
+    const panel = page.locator('.board-sidebar.is-open');
     const bounds = await panel.boundingBox();
     assert.ok(bounds, 'Label filter panel is visible in a short window');
-    await page.mouse.move(Math.round(bounds.x + bounds.width - 12), Math.round(bounds.y + bounds.height / 2));
+    await page.mouse.move(Math.round(bounds.x + bounds.width - 28), Math.round(bounds.y + bounds.height / 2));
     const hit = () => label.evaluate(element => {
       const rect = element.getBoundingClientRect();
       return element.contains(document.elementFromPoint(rect.left + 24, rect.top + rect.height / 2));
@@ -98,6 +98,7 @@ export async function details(page, state, run) {
       await page.mouse.wheel(0,280);
       await page.waitForTimeout(120);
     }
+    assert.ok(await panel.evaluate(element => element.scrollTop > 0), 'The outer native sidebar receives wheel input');
     assert.ok(await hit(), 'The original label checkbox can be reached by scrolling in a short window');
     await label.click();
     await minicard(page,'Control '+run).waitFor({state:'hidden'});
