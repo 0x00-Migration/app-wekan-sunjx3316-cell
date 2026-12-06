@@ -194,12 +194,17 @@ export function createCheckpoint(data, {stop, resume}) {
     owner = undefined;
     stage = 'initial';
   }
+  function requestWindow(req) {
+    const id = req.headers.get('acde-window');
+    const window = issued.get(id), token = req.headers.get('x-wekan-checkpoint');
+    if (req.method !== 'POST' || !window || !/^[a-f0-9]{64}$/.test(token ?? '') || tokenHash(token) !== window.hash) return null;
+    return window;
+  }
   async function handle(req, url) {
     const action = url.pathname.slice(route.length);
     const id = req.headers.get('acde-window');
-    const window = issued.get(id), token = req.headers.get('x-wekan-checkpoint');
-    if (req.method !== 'POST' || !window || !/^[a-f0-9]{64}$/.test(token ?? '') || tokenHash(token) !== window.hash)
-      return new Response('',{status:403});
+    const window = requestWindow(req);
+    if (!window) return new Response('',{status:403});
     if (action === 'rejoin' || (action === 'join' && window.state === 'issued')) {
       setWindow(id,window.hash,'active');
       if (stage === 'closed') { stage = 'running'; resume(); }
@@ -324,6 +329,7 @@ export function createCheckpoint(data, {stop, resume}) {
   }
   return {
     initialize, register, running, noteWrite, get dataDir() { return working; },
+    canOpenCompanion(req) { return requestWindow(req)?.state === 'issued'; },
     handle(req,url) {
       if (!url.pathname.startsWith(route)) return null;
       const result = queue.then(() => handle(req,url));

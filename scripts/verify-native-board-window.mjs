@@ -10,7 +10,7 @@ const files = new Map([
   ['/native-tools.mjs', moduleSource.replace("'acde:open'", "'/native-open.mjs'").replace("'acde:window'", "'/native-window.mjs'")],
   ['/browser-tools.mjs', moduleSource],
   ['/native-open.mjs', 'export async function open(...args) { window.openCalls.push(args); }'],
-  ['/native-window.mjs', 'export const window = { on(name, callback) { globalThis.boardRequest = callback; } };']
+  ['/native-window.mjs', 'export const window = { id:17, on(name, callback) { globalThis.boardRequest = callback; } };']
 ]);
 const board = '/b/an-existing-board/retained-board?view=swimlanes';
 const labelPopupNames = ['cardLabelsPopup', 'createLabelPopup'];
@@ -160,7 +160,7 @@ try {
   await control.press('Enter');
   await page.waitForFunction(() => window.openCalls.length === 1);
   assert.deepEqual(await page.evaluate(() => window.openCalls), [
-    ['wekan', { kind: 'open-board', path: board }, { newWindow: true, path: board }]
+    ['wekan', { kind: 'open-board', path: board }, { parent:17, newWindow:true, size:[1280,800], path:board }]
   ]);
 
   // Simulate a route change before Blaze has replaced its old toolbar.

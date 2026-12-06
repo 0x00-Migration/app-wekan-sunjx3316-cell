@@ -1,0 +1,273 @@
+import fs from 'acde:fs';
+import native from 'acde:window';
+import { open } from 'acde:open';
+import { createPeerMailbox, createPeerToken, decodePeerBytes, encodePeerBytes, peerFolder } from './wekan-peer-mailbox.mjs';
+
+const root = 'private';
+const prefix = '/__wekan/companion/';
+const active = new Map();
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const frame = 32 * 1024;
+const zh = navigator.language.startsWith('zh');
+
+function boardPath(value) {
+  if (typeof value !== 'string') return null;
+  const url = new URL(value, location.origin);
+  if (url.origin !== location.origin || !/^\/b\/[^/]+\/[^/]+(?:\/|$)/.test(url.pathname))
+    return null;
+  return url.pathname + url.search;
+}
+
+function localTarget(path) {
+  if (typeof path !== 'string' || !path.startsWith('/') || /%2f|%5c|\\/i.test(path.split('?')[0]))
+    throw new Error('Invalid WeKan companion path');
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin || /^\/(?:__wekan|_*acde|_desktop|version)(?:\/|$)/i.test(decodeURIComponent(url.pathname)))
+    throw new Error('Invalid WeKan companion origin');
+  return url;
+}
+
+async function copyResponse(mailbox, id, response) {
+  const headers = [...response.headers].filter(([name]) =>
+    !/^(?:set-cookie2?|content-length|content-encoding|transfer-encoding)$/i.test(name));
+  await mailbox.send({ kind: 'headers', id, status: response.status, headers });
+  if (response.body) {
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        for (let offset = 0; offset < value.length; offset += frame) {
+          await mailbox.send({ kind: 'body', id, bytes: encodePeerBytes(value.subarray(offset, offset + frame)) });
+        }
+      }
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  }
+  await mailbox.send({ kind: 'end', id });
+}
+
+function ownerPeer(token) {
+  const requests = new Map();
+  const state = { lastSeen: Date.now(), mailbox: null };
+  async function forward(job) {
+    try {
+      const url = localTarget(job.path);
+      const headers = new Headers(job.headers);
+      if (job.method === 'GET' && headers.get('accept')?.includes('text/html')) {
+        headers.set('X-WeKan-Open', '1');
+        headers.set('X-WeKan-Companion-Document', '1');
+      }
+      const body = job.hasBody ? new Blob(job.chunks) : undefined;
+      job.chunks = [];
+      const response = await fetch(url, {
+        method: job.method, headers, credentials: 'same-origin', redirect: 'manual',
+        body,
+        signal: job.abort.signal,
+      });
+      if (response.type === 'opaqueredirect') throw new Error('The WeKan response redirected');
+      await copyResponse(state.mailbox, job.id, response);
+    } catch {
+      if (!job.abort.signal.aborted)
+        await state.mailbox.send({ kind: 'fail', id: job.id }).catch(() => {});
+    } finally { requests.delete(job.id); }
+  }
+  function receive(message) {
+    state.lastSeen = Date.now();
+    if (message.kind === 'closed') { stopPeer(); return; }
+    if (message.kind === 'heartbeat') return;
+    if (message.kind === 'request') {
+      if (requests.size >= 64 || requests.has(message.id)) {
+        void state.mailbox.send({ kind: 'fail', id: message.id }).catch(() => {});
+        return;
+      }
+      requests.set(message.id, { ...message, abort: new AbortController(), chunks: [], size: 0 });
+      return;
+    }
+    const job = requests.get(message.id);
+    if (!job) return;
+    if (message.kind === 'upload') {
+      const bytes = decodePeerBytes(message.bytes);
+      job.size += bytes.length;
+      if (bytes.length <= frame && job.size <= 32 * 1024 * 1024) job.chunks.push(bytes);
+      else {
+        requests.delete(job.id);
+        void state.mailbox.send({ kind: 'fail', id: job.id }).catch(() => {});
+      }
+    } else if (message.kind === 'ready') {
+      if (job.forwarding) return;
+      job.forwarding = true;
+      void forward(job);
+    } else if (message.kind === 'cancel') {
+      job.abort.abort();
+      requests.delete(job.id);
+    }
+  }
+  const interval = setInterval(() => {
+    if (Date.now() - state.lastSeen > 65_000) stopPeer();
+  }, 3000);
+  function stopPeer() {
+    clearInterval(interval);
+    active.delete(token);
+    for (const job of requests.values()) job.abort.abort();
+    requests.clear();
+    state.mailbox.close();
+    const folder = peerFolder(token);
+    setTimeout(() => { void fs.delete(root, folder + '/invite.json').catch(() => {}).then(() =>
+      fs.delete(root, folder).catch(() => {})); }, 100);
+  }
+  state.mailbox = createPeerMailbox(fs, { token, owner: true, receive, failed: stopPeer });
+  state.stop = stopPeer;
+  active.set(token, state);
+  return state;
+}
+
+export async function openCompanion(path) {
+  const selected = boardPath(path);
+  if (!selected) throw new Error('A WeKan board is required');
+  if (active.size >= 3) throw new Error(zh ? '请先关闭一个看板窗口。' : 'Close a board window before opening another.');
+  const token = createPeerToken();
+  const folder = peerFolder(token);
+  const invite = { token, path: selected, owner: native.id, expires: Date.now() + 60_000 };
+  await fs.mkdir(root, folder, { recursive: true });
+  await fs.writeFile(root, folder + '/invite.json', JSON.stringify(invite), { create: 'new' });
+  const peer = ownerPeer(token);
+  try {
+    const result = await open('wekan', { kind: 'open-board', path: selected, owner: native.id, companion: token },
+      { newWindow: true, size: [1280, 800] });
+    if (!result.window || result.window === native.id) throw new Error('Could not open a second WeKan window');
+  } catch (error) { peer.stop(); throw error; }
+}
+
+export async function closeCompanions() {
+  if (!active.size) return;
+  await Promise.all([...active.values()].map(peer => peer.mailbox.send({ kind: 'shutdown' })));
+  const deadline = Date.now() + 14_000;
+  while (active.size && Date.now() < deadline) await wait(100);
+  if (active.size) throw new Error(zh ? '请先关闭看板窗口，再退出 WeKan。' : 'Close the board windows before leaving WeKan.');
+}
+
+export function receiveCompanionRequest() {
+  return new Promise(resolve => {
+    let unsubscribe;
+    const timeout = setTimeout(() => { unsubscribe?.(); resolve(null); }, 1100);
+    unsubscribe = native.on('request', request => {
+      if (request.kind !== 'open-board') return;
+      clearTimeout(timeout);
+      queueMicrotask(() => unsubscribe?.());
+      resolve(request);
+    });
+  });
+}
+
+export async function showCompanion(request, bootstrapKey) {
+  const token = request.companion;
+  const folder = peerFolder(token);
+  const file = await fs.readText(root, folder + '/invite.json');
+  const invite = JSON.parse(file.text);
+  if (invite.token !== token || invite.owner !== request.owner || invite.owner === native.id ||
+      invite.expires < Date.now() || invite.path !== boardPath(request.path))
+    throw new Error('The WeKan window invitation expired');
+  await fs.delete(root, folder + '/invite.json');
+  const registration = await fetch(prefix + 'setup', {
+    method: 'POST', cache: 'no-store',
+    headers: { 'X-WeKan-Checkpoint': bootstrapKey, 'X-WeKan-Companion': token },
+  });
+  if (!registration.ok) throw new Error('Could not connect the WeKan board window');
+
+  let mailbox, closed = false, leaving = false;
+  const activeCalls = new Map();
+  async function command(action, id, data) {
+    const response = await fetch(prefix + action + (id ? '?id=' + encodeURIComponent(id) : ''), {
+      method: 'POST', cache: 'no-store', body: data,
+      headers: { 'X-WeKan-Companion': token },
+    });
+    if (!response.ok && response.status !== 410) throw new Error('WeKan companion request failed');
+    return response;
+  }
+  async function publish(job) {
+    await mailbox.send(job);
+    if (job.hasBody) {
+      for (;;) {
+        const response = await command('upload', job.id);
+        if (response.status === 410) return;
+        if (response.status === 204) break;
+        await mailbox.send({ kind: 'upload', id: job.id, bytes: encodePeerBytes(new Uint8Array(await response.arrayBuffer())) });
+      }
+    }
+    await mailbox.send({ kind: 'ready', id: job.id });
+  }
+  const pane = document.createElement('iframe');
+  pane.title = zh ? 'WeKan 看板' : 'WeKan board';
+  pane.style.cssText = 'width:100%;height:100vh;border:0;display:block';
+  document.body.style.cssText = 'margin:0;display:block';
+  function notice() {
+    const title = document.createElement('p');
+    title.textContent = zh ? '看板连接已断开。请从 WeKan 主窗口重新打开。' : 'The board disconnected. Reopen it from the main WeKan window.';
+    title.style.cssText = 'padding:1rem;font:16px system-ui';
+    document.body.replaceChildren(title);
+  }
+  function stop() {
+    closed = true;
+    clearInterval(heartbeat);
+    mailbox.close();
+  }
+  async function leave() {
+    if (leaving) return;
+    leaving = true;
+    const connection = pane.contentWindow?.Meteor?.connection;
+    const deadline = Date.now() + 9000;
+    while (connection?._anyMethodsAreOutstanding?.() && Date.now() < deadline) await wait(100);
+    if (connection?._anyMethodsAreOutstanding?.()) {
+      leaving = false;
+      window.alert(zh ? '看板仍在等待服务确认。请稍后再关闭窗口。' : 'The board is still awaiting confirmation. Close the window again shortly.');
+      return;
+    }
+    try {
+      await mailbox.send({ kind: 'closed' }).catch(() => {});
+    } finally {
+      stop();
+      await native.close();
+    }
+  }
+  function receive(message) {
+    if (message.kind === 'shutdown') { void leave(); return; }
+    const id = message.id;
+    if (!id) return;
+    const steps = {
+      headers: () => command('headers', id, JSON.stringify({ status: message.status, headers: message.headers })),
+      body: () => command('body', id, decodePeerBytes(message.bytes)),
+      end: () => command('end', id),
+      fail: () => command('fail', id),
+    };
+    if (!steps[message.kind]) return;
+    const task = (activeCalls.get(id) || Promise.resolve()).then(steps[message.kind]);
+    activeCalls.set(id, task);
+    return task.catch(() => command('fail', id).catch(() => {})).finally(() => {
+      if (activeCalls.get(id) === task) activeCalls.delete(id);
+    });
+  }
+  const heartbeat = setInterval(() => {
+    void mailbox.send({ kind: 'heartbeat' }).catch(() => {});
+  }, 4000);
+  mailbox = createPeerMailbox(fs, { token, owner: false, receive, failed() { stop(); notice(); } });
+  native.setTitle(zh ? 'WeKan - 看板窗口' : 'WeKan - Board Window');
+  native.on('beforeclose', () => {
+    if (closed) return true;
+    void leave();
+    return false;
+  });
+  pane.src = invite.path;
+  document.body.replaceChildren(pane);
+  void (async () => {
+    try {
+      while (!closed) {
+        const response = await command('next');
+        if (response.status === 410) break;
+        if (response.status === 204) continue;
+        const job = await response.json();
+        if (job.kind === 'cancel') void mailbox.send(job).catch(() => {});
+        else void publish(job).catch(() => { void command('fail', job.id).catch(() => {}); });
+      }
+    } catch { if (!closed) { stop(); notice(); } }
+  })();
+}

@@ -120,7 +120,7 @@ function followBoardRequest(request) {
   else location.assign(path);
 }
 
-function addBoardWindowButton(open) {
+function addBoardWindowButton(open, parent) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'board-header-btn wekan-open-board-window';
@@ -139,8 +139,13 @@ function addBoardWindowButton(open) {
     const path = url.pathname + url.search;
     button.disabled = true;
     try {
-      // Some desktop hosts use the entry URL, then deliver the requested board.
-      await open('wekan', { kind: openBoardRequest, path }, { newWindow: true, path });
+      if (document.querySelector('meta[name="wekan-native-peer"]')) {
+        const { openCompanion } = await import('/wekan-companion.mjs');
+        await openCompanion(path);
+      } else {
+        // Some desktop hosts use the entry URL, then deliver the requested board.
+        await open('wekan', { kind: openBoardRequest, path }, { parent, newWindow: true, size: [1280,800], path });
+      }
     } catch (error) {
       console.error('WeKan could not open the board window:', error);
       window.alert(local('Could not open the board in a new window.', '无法在新窗口打开看板。'));
@@ -150,7 +155,8 @@ function addBoardWindowButton(open) {
   };
   placeBoardWindowButton = () => {
     const toolbar = document.querySelector('.board-header-controls');
-    if (toolbar && button.parentNode !== toolbar) toolbar.appendChild(button);
+    if (toolbar && !document.querySelector('meta[name="wekan-companion-page"]') && button.parentNode !== toolbar)
+      toolbar.appendChild(button);
   };
   placeBoardWindowButton();
 }
@@ -305,7 +311,7 @@ const opener = await import('acde:open').catch(() => null);
 if (opener) {
   const { window: host } = await import('acde:window');
   host.on('request', followBoardRequest);
-  addBoardWindowButton(opener.open);
+  addBoardWindowButton(opener.open, host.id);
 
   const nativeCardStyle = document.createElement('style');
   nativeCardStyle.textContent = `

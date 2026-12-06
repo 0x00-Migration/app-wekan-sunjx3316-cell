@@ -90,12 +90,21 @@ async function check() {
 }
 const checkpoint = document.querySelector('meta[name=wekan-checkpoint]');
 let restored = !checkpoint;
+let companionRequest;
 async function boot() {
   if (!restored) {
     try {
       show(zh ? '正在读取本机看板…' : 'Opening boards saved on this device…', '');
+      const companion = await import('/wekan-companion.mjs');
+      companionRequest ??= companion.receiveCompanionRequest();
+      const request = await companionRequest;
+      if (request?.companion) { await companion.showCompanion(request, checkpoint.content); return; }
+      if (typeof request?.path === 'string' && request.path.startsWith('/b/')) {
+        const board = new URL(request.path, location.origin);
+        if (board.origin === location.origin) history.replaceState(null, '', board.pathname + board.search);
+      }
       const store = await import('/wekan-checkpoint.mjs');
-      await store.attach(checkpoint.content);
+      await store.attach(checkpoint.content, { closeCompanions: companion.closeCompanions });
       restored = true;
       checkpoint.remove();
     } catch (error) {

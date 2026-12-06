@@ -1,9 +1,12 @@
 import { chunkSize, packet, receiver } from './workers/protocol.mjs';
 import { startup } from './startup.mjs';
 import { backendHost } from './workers/backend-host.mjs';
+import { createCompanionRelay } from './workers/companion-relay.mjs';
+import { staticCompanionAssets } from './workers/companion-static.mjs';
 
 const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
 let checkpoint;
+let companion, companionAssets;
 if (legacy && info.os === 'linux') {
   const { createCheckpoint, volatileData } = await import('./workers/checkpoint.mjs');
   if (await volatileData(info.dataDir)) {
@@ -201,6 +204,7 @@ async function forward(request, url) {
     headers.delete('acde-document');
     headers.delete('X-WeKan-Open');
     headers.delete('X-WeKan-Checkpoint');
+    headers.delete('X-WeKan-Companion-Document');
     await send({ type: 'request', id, method: request.method, path: url.pathname + url.search, headers: [...headers] }, undefined, isActive);
     if (!isActive()) return;
     if (request.body) {
@@ -286,6 +290,20 @@ async function retry() {
 const application = {
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/__wekan/companion/setup') {
+      const token = request.headers.get('X-WeKan-Companion');
+      if (companion || phase !== 'idle' || !checkpoint?.canOpenCompanion(request) || !/^[0-9a-f]{64}$/.test(token ?? ''))
+        return new Response(null,{status:403});
+      companion = createCompanionRelay({windowId:request.headers.get('acde-window'),token});
+      companionAssets = staticCompanionAssets(info.packageRoot);
+      console.info('WeKan board companion connected without spawning a separate database');
+      return new Response(null,{status:204});
+    }
+    if (companion) {
+      const control = companion.control(request,url);
+      if (control) return control;
+      return await companionAssets(request,url) || companion.accept(request,url);
+    }
     if (checkpoint) {
       const control = checkpoint.handle(request,url);
       if (control) return control;
@@ -338,8 +356,13 @@ const application = {
       }
       // This URL is a package-local module in Dopame and is served by the worker in browser previews.
       const tools = '/wekan-tools.mjs';
+      let peer = '';
+      if (checkpoint) {
+        peer = request.headers.has('X-WeKan-Companion-Document')
+          ? '<meta name="wekan-companion-page" content="1">' : '<meta name="wekan-native-peer" content="1">';
+      }
       const body = isMeteor
-        ? html.replace(/<\/head>/i, () => cjkMarkup + '</head>')
+        ? html.replace(/<\/head>/i, () => cjkMarkup + peer + '</head>')
           .replace(/<\/body>/i,`<script type="module" src="${tools}"></script></body>`)
         : html;
       return new Response(body,{status:reply.status,headers});
@@ -347,6 +370,7 @@ const application = {
     catch { return new Response('WeKan connection interrupted', { status: 502 }); }
   },
   async shutdown() {
+    companion?.close();
     if (!worker) return;
     generation++;
     interruptRequests('WeKan worker stopped');

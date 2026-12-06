@@ -7,7 +7,7 @@ const maxManifest = 4 * 1024 * 1024;
 const magic = [87,75,67,80,1];
 const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
 
-export async function attach(token) {
+export async function attach(token, { closeCompanions = () => {} } = {}) {
   const zh = navigator.language.startsWith('zh');
   const keyPath = 'wekan-window-' + self.id + '.key';
   if (token) await fs.writeFile('private',keyPath,token);
@@ -92,6 +92,7 @@ export async function attach(token) {
   }
   async function finish() {
     try {
+      await closeCompanions();
       const connection = globalThis.Meteor?.connection;
       const deadline = Date.now() + 10000;
       while (connection?._anyMethodsAreOutstanding?.()) {

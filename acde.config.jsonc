@@ -59,6 +59,8 @@
     "files": [
       "workers/backend-host.mjs",
       "workers/checkpoint.mjs",
+      "workers/companion-relay.mjs",
+      "workers/companion-static.mjs",
       "workers/bridge.mjs",
       "workers/protocol.mjs",
       "workers/services.mjs",
