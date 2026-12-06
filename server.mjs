@@ -294,7 +294,9 @@ const application = {
       const token = request.headers.get('X-WeKan-Companion');
       if (companion || phase !== 'idle' || !checkpoint?.canOpenCompanion(request) || !/^[0-9a-f]{64}$/.test(token ?? ''))
         return new Response(null,{status:403});
-      companion = createCompanionRelay({windowId:request.headers.get('acde-window'),token});
+      companion = createCompanionRelay({
+        windowId:request.headers.get('acde-window'),token,limits:{pollMs:1800},
+      });
       companionAssets = staticCompanionAssets(info.packageRoot);
       console.info('WeKan board companion connected without spawning a separate database');
       return new Response(null,{status:204});

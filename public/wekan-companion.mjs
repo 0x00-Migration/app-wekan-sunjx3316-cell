@@ -41,6 +41,11 @@ function localTarget(path) {
   return url;
 }
 
+function logConnectionFailure(location, error) {
+  const details = String(error?.message || error).replace(/[a-f0-9]{32,}/gi, '[redacted]');
+  console.warn('WeKan companion ' + location + ': ' + details);
+}
+
 async function copyResponse(mailbox, id, method, response) {
   const headers = [...response.headers].filter(([name]) =>
     !/^(?:set-cookie2?|content-length|content-encoding|transfer-encoding)$/i.test(name));
@@ -243,7 +248,8 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
       method: 'POST', cache: 'no-store', body: data,
       headers: { 'X-WeKan-Companion': token },
     });
-    if (!response.ok && response.status !== 410) throw new Error('WeKan companion request failed');
+    if (!response.ok && response.status !== 410)
+      throw new Error('Control ' + action + ' returned HTTP ' + response.status);
     return response;
   }
   async function publish(job) {
@@ -308,7 +314,10 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
   const heartbeat = setInterval(() => {
     void mailbox.send({ kind: 'heartbeat' }).catch(() => {});
   }, 4000);
-  mailbox = createPeerMailbox(fs, { token, owner: false, receive, failed() { stop(); notice(); } });
+  mailbox = createPeerMailbox(fs, {
+    token, owner: false, receive,
+    failed(error) { logConnectionFailure('private-file transfer', error); stop(); notice(); },
+  });
   companionMailbox = mailbox;
   native.on('beforeclose', () => {
     if (closed) return true;
@@ -316,16 +325,26 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     return false;
   });
   void (async () => {
-    try {
-      while (!closed) {
+    let consecutiveErrors = 0;
+    while (!closed) {
+      try {
         const response = await command('next');
-        if (response.status === 410) break;
+        consecutiveErrors = 0;
+        if (response.status === 410) {
+          if (!closed) { stop(); notice(); }
+          return;
+        }
         if (response.status === 204) continue;
         const job = await response.json();
         if (job.kind === 'cancel') void mailbox.send(job).catch(() => {});
         else void publish(job).catch(() => { void command('fail', job.id).catch(() => {}); });
+      } catch (error) {
+        if (closed) return;
+        logConnectionFailure('request poll', error);
+        if (++consecutiveErrors >= 8) { stop(); notice(); return; }
+        await wait(250 * consecutiveErrors);
       }
-    } catch { if (!closed) { stop(); notice(); } }
+    }
   })();
   try {
     await mailbox.send({ kind: 'connected', peerNonce: processNonce });
@@ -337,7 +356,10 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
       throw new Error('WeKan board document unavailable');
     await installDocument(await response.text());
     native.setTitle(zh ? 'WeKan - 看板窗口' : 'WeKan - Board Window');
+    if (native.bounds?.width < 1050) native.requestState('filled');
+    native.requestActivate();
   } catch (error) {
+    logConnectionFailure('document load', error);
     await mailbox.send({ kind: 'closed' }).catch(() => {});
     stop();
     notice();
