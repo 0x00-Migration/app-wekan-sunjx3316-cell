@@ -151,7 +151,7 @@ async function exerciseBoard(boardURL) {
   const card = list(a,todo).locator('.js-minicard',{hasText:subject});
   const handle = card.locator('.handle:visible').first();
   const grab = await handle.count() ? handle : card.locator('.minicard-title-text:visible').first();
-  const destination = list(a,done).locator('.js-list-header .list-header-name').first();
+  const destination = list(a,done).locator('.js-minicards');
   const realMovedCard = page => list(page,done).locator('.js-minicard:not(.placeholder)',{hasText:subject});
   await a.bringToFront();
   await destination.scrollIntoViewIfNeeded();
@@ -164,11 +164,14 @@ async function exerciseBoard(boardURL) {
   try {
     await a.mouse.move(sx,sy+12,{steps:5});
     await a.locator('.js-minicard.ui-sortable-helper').filter({hasText:subject}).waitFor({timeout:5000});
-    // WeKan accepts a drop on a list header. Its identity remains stable as
-    // Sortable inserts and removes placeholders among the cards underneath.
+    // Keep the pointer inside the card rows as it crosses into the destination.
+    // Re-read the bounds after the drag has changed the layout.
     const to = await destination.boundingBox();
-    assert.ok(to,'The destination list title has no bounds');
-    await a.mouse.move(to.x + to.width/2,to.y + to.height/2,{steps:24});
+    assert.ok(to,'The destination list has no card area');
+    const dropY = to.y + Math.min(to.height/2, 24);
+    await a.mouse.move(sx,dropY,{steps:6});
+    await a.mouse.move(to.x + to.width/2,dropY,{steps:24});
+    await destination.locator('.ui-sortable-placeholder').waitFor({state:'attached',timeout:5000});
   } finally {
     await a.mouse.up();
   }
