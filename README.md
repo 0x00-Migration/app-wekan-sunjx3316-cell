@@ -12,7 +12,7 @@
 
 1. 在 [GitHub 构建记录](https://github.com/0x00-Migration/app-wekan-sunjx3316-cell/actions/workflows/check.yml) 打开待测提交对应的构建，下载 `package-<提交 SHA>` 构件。用图形归档工具解开外层 ZIP，再解开 `wekan-linux-x64.acde.tar.gz`，保留归档内的文件权限。
 2. 在文件管理器中显示隐藏文件。打开家目录里的 `.local/share/acde/packages/`，把刚解出的完整 `.acde` 文件夹复制到这里并命名为 `wekan`。确认 `packages/wekan/package.json` 直接位于该文件夹内。进入下一次 Dopame 桌面会话，从应用列表启动 **WeKan**。[Dopame 安装文档](https://docs.dopame.ai/zh/guide/install/)
-3. 首次打开时，包内运行时会校验并解开 WeKan。登录页出现后，点 **注册**，填写用户名、密码和虚构邮箱（例如 `tester@example.invalid`），即可开始使用。WeKan 和数据库已随包提供，账号注册和核心操作可以离线完成。
+3. Linux 包直接从安装目录加载随包提供的 WeKan 和数据库。登录页出现后，点 **注册**，填写用户名、密码和虚构邮箱（例如 `tester@example.invalid`），即可开始使用。账号注册和核心操作可以离线完成。
 
 ## 按同一份数据复测（Q10）
 
@@ -26,7 +26,7 @@
 
 第二轮保留第一轮的数据。复测注册时，可用一个未使用过的用户名注册，随后退出并登录原账号。再创建一个看板以复测建板，回到第一轮的看板，用另一组名称重复建列、双窗建卡和跨列拖动、卡片详情、图片和筛选。再次退出所有窗口并打开，核对两轮数据及看板颜色。在每一步记录卡死、崩溃、白屏或错误。
 
-需要备份时，先退出 WeKan 的所有窗口，等本机服务关闭，再把应用私有数据目录里的 `sqlite/`、`state/` 和 `attachments/` 一起复制到备份位置。SQLite 保存账号和看板记录，`state/` 保存 FerretDB 的运行状态，`attachments/` 是 WeKan 的文件存储目录。恢复到新数据目录时，将这三个目录放回同一层级再启动。程序缓存会在启动时重建，Linux 使用 `runtime-cache/`，Windows 使用 `r/`。
+需要备份时，先退出 WeKan 的所有窗口，等本机服务关闭，再把应用私有数据目录里的 `sqlite/`、`state/` 和 `attachments/` 一起复制到备份位置。SQLite 保存账号和看板记录，`state/` 保存 FerretDB 的运行状态，`attachments/` 是 WeKan 的文件存储目录。恢复到新数据目录时，将这三个目录放回同一层级再启动。Linux 从安装包读取程序文件。Windows 启动时可以重建 `r/` 程序缓存。
 
 ## 开发预检（Q7）
 
@@ -79,7 +79,7 @@ acdev check .acde
 tar -czf wekan-linux-x64.acde.tar.gz .acde
 ```
 
-原版 Meteor 带有大量 npm 依赖。构建脚本把整个已核验的发布树封装成 tar，保留第三方许可与原始模块。启动使用包内 Bun 的 `--no-install`。acdev 1.2.3 的应用后端用受宿主管理的子进程启动 WeKan，用 2.0.7 构建和运行时可通过 `acde:backend.spawnWorker` 启动。两套宿主使用相同的请求帧传输 HTTP 和二进制数据。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
+Linux 构建时解开已核验的上游 ZIP，使用 acdev 1.2.3 的 `backend.files` 将整个 Meteor 目录、嵌套的 `node_modules` 和第三方许可放入 `.acde/backend/workers/release/meteor/bundle/`。CI 将成品与准备好的发布目录逐文件比较。原版 WeKan 从这个目录直接运行，使用包内 Bun 的 `--no-install`。Windows 继续使用较短的缓存路径加载原生模块。acdev 1.2.3 的应用后端用受宿主管理的子进程启动 WeKan，用 2.0.7 构建和运行时可通过 `acde:backend.spawnWorker` 启动。两套宿主使用相同的请求帧传输 HTTP 和二进制数据。Linux 原生服务间使用仅本用户可访问的 Unix 套接字。实时协作使用上游自带的 SockJS HTTP 传输。
 
 有 Chrome 的机器可以对已构建的包运行如下回归。脚本从一个空数据目录开始，经本机回环连接运行两轮浏览器预检。两轮在同一块看板上建列、双窗建卡、跨列拖动并检查卡片详情。每轮完整关闭并重启预览服务后，读取原账号、卡片和看板颜色。两轮通过后再验证冷备恢复、离线字体和键盘操作。报告写入 `test-results/`。
 

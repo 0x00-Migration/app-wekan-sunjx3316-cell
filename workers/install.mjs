@@ -104,8 +104,15 @@ async function discardInterrupted(cache) {
   }
 }
 export async function install(runtime, data, report = () => {}, signal) {
-  const {commit,payloadSHA256} = JSON.parse(await readFile(join(runtime,'upstream.json'),'utf8'));
+  const {commit,payloadSHA256,layout} = JSON.parse(await readFile(join(runtime,'upstream.json'),'utf8'));
   if (!/^[0-9a-f]{64}$/.test(payloadSHA256)) throw new Error('Invalid packaged WeKan checksum');
+  if (layout === 'packaged-tree') {
+    ensureInstallActive(signal);
+    const bundle = join(runtime,'meteor','bundle');
+    if (!await ready(bundle,commit))
+      throw new Error('The installed WeKan engine is incomplete. Reinstall the application.');
+    return bundle;
+  }
   const windows = process.platform === 'win32';
   // LoadLibrary still limits some native add-ons to MAX_PATH on Windows.
   // Keep the cache prefix short and validate the full checksum in a separate marker.

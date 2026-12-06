@@ -18,6 +18,26 @@ try {
   const hash=createHash('sha256').update(bytes).digest('hex');
   await writeFile(join(release,'wekan.tar.gz'),bytes);
   await writeFile(join(release,'upstream.json'),JSON.stringify({commit,payloadSHA256:hash}));
+  const builtRelease = join(fixture, 'package', 'backend', 'workers', 'release');
+  const engine = join(builtRelease, 'meteor', 'bundle');
+  const nested = join(engine, 'programs/server/npm/node_modules/meteor/fetch/node_modules/node-fetch/lib');
+  await mkdir(nested, {recursive:true});
+  await writeFile(join(nested,'index.js'), 'ok');
+  await writeFile(join(engine,'wekan-commit.txt'),commit);
+  await writeFile(join(engine,'index.mjs'),'export {}');
+  await writeFile(join(builtRelease, 'upstream.json'), JSON.stringify({
+    commit, payloadSHA256:hash, layout:'packaged-tree',
+  }));
+  for (let pass = 0; pass < 2; pass++) {
+    const phases = [];
+    const bundle = await install(builtRelease, data, phase => phases.push(phase));
+    assert.equal(bundle, engine);
+    assert.deepEqual(phases, []);
+    assert.deepEqual(await readdir(data), ['user-content.txt'], 'Direct startup must leave user data intact');
+  }
+  await rm(join(nested,'index.js'));
+  await assert.rejects(install(builtRelease, data), /installed WeKan engine is incomplete/);
+  assert.deepEqual(await readdir(data), ['user-content.txt']);
   const firstLaunches = [[], []];
   const [a,b]=await Promise.all(firstLaunches.map(phases => install(release,data,phase => phases.push(phase))));
   assert.equal(a,b);

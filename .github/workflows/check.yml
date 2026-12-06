@@ -41,6 +41,11 @@ jobs:
       - run: workers/release/bun --no-install scripts/verify-startup-cancel.mjs
       - run: acdev check --platform linux
       - run: acdev build
+      - name: Compare every packaged Meteor file with the prepared release tree
+        run: |
+          diff -qr workers/release/meteor .acde/backend/workers/release/meteor
+          test ! -e .acde/backend/workers/release/wekan.tar.gz
+          du -sh .acde/backend/workers/release/meteor
       - run: test -s .acde/backend/public/wekan-tools.mjs
       - run: cmp public/wekan-tools.mjs .acde/web/wekan-tools.mjs
       - run: acdev check .acde
@@ -56,6 +61,8 @@ jobs:
         run: |
           mkdir -p test-results "$RUNNER_TEMP/wekan-install"
           tar -xzf wekan-linux-x64.acde.tar.gz -C "$RUNNER_TEMP/wekan-install"
+          test ! -e "$RUNNER_TEMP/wekan-install/.acde/backend/workers/release/wekan.tar.gz"
+          chmod -R a-w "$RUNNER_TEMP/wekan-install/.acde/backend/workers/release/meteor"
           export ACDE_HEADLESS=1
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/wekan-native"
           install -d -m 700 "$XDG_RUNTIME_DIR"
@@ -71,7 +78,9 @@ jobs:
       - name: Register, reopen a named board and sync a card across two native windows
         env:
           WEKAN_NATIVE_SECONDS: 185
-        run: xvfb-run -a node scripts/verify-native-forms.mjs "$RUNNER_TEMP/wekan-install/.acde" "$PWD/test-results/native-forms" --pair
+        run: |
+          chmod -R u+w "$RUNNER_TEMP/wekan-install/.acde/backend/workers/release/meteor"
+          xvfb-run -a node scripts/verify-native-forms.mjs "$RUNNER_TEMP/wekan-install/.acde" "$PWD/test-results/native-forms" --pair
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

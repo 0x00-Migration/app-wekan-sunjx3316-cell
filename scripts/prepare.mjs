@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
+import { install } from '../workers/install.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const platform = process.env.WEKAN_PLATFORM || process.platform;
@@ -24,11 +25,16 @@ const assets = [
 const runtime = join(root, 'workers', 'release');
 const stamp = JSON.stringify({platform, commit, assets}, null, 2);
 const current = await readFile(join(runtime, 'upstream.json'), 'utf8').then(JSON.parse).catch(() => null);
-if (current?.sources === stamp && await digest(join(runtime,'wekan.tar.gz')) === current.payloadSHA256) {
+const sameSources = current?.sources === stamp;
+if (sameSources && (windows
+  ? await digest(join(runtime,'wekan.tar.gz')) === current.payloadSHA256
+  : current.layout === 'packaged-tree' && current.payloadSHA256 === assets[0][1] &&
+    await install(runtime, runtime).then(() => true, () => false))) {
   console.log('Pinned WeKan runtime is ready.');
   process.exit(0);
 }
-if (current !== null) throw new Error('A different runtime is already staged. Use a fresh checkout for this platform.');
+if (current !== null && (!sameSources || windows))
+  throw new Error('A different runtime is already staged. Use a fresh checkout for this platform.');
 const cache = resolve(process.env.WEKAN_DOWNLOAD_CACHE || join(root, '.asset-cache'));
 await mkdir(cache, { recursive: true });
 
@@ -59,21 +65,30 @@ const [zip, db] = await Promise.all(assets.map(acquire));
 const stage = await mkdtemp(join(dirname(runtime), '.runtime-staging-'));
 try {
   const bun = windows ? 'bun.exe' : 'bun';
-  // The native acdev asset copier skips directories named node_modules. Keep the
-  // entire verified Meteor tree in one tar payload. Embedded Bun extracts it offline.
-  const archive = join(stage,'wekan.tar.gz');
   const python = process.env.WEKAN_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
   const args = python === 'py' ? ['-3'] : [];
-  const packed = spawnSync(python,[...args,join(root,'scripts','repack.py'),zip,stage,bun,commit],{stdio:'inherit'});
-  if (packed.error || packed.status !== 0) throw packed.error || new Error('Archiving WeKan failed');
-  const payloadSHA256 = await digest(archive);
+  const packed = spawnSync(python,[...args,join(root,'scripts','repack.py'),zip,stage,bun,commit,
+    ...(windows ? [] : ['--direct'])],{stdio:'inherit'});
+  if (packed.error || packed.status !== 0) throw packed.error || new Error('Staging WeKan failed');
+  const payloadSHA256 = windows ? await digest(join(stage,'wekan.tar.gz')) : assets[0][1];
   await copyFile(db, join(stage, windows ? 'ferretdb.exe' : 'ferretdb'));
   if (!windows) {
     await chmod(join(stage, 'ferretdb'), 0o755);
     await chmod(join(stage, bun), 0o755);
   }
-  await writeFile(join(stage, 'upstream.json'), JSON.stringify({sources:stamp,commit,payloadSHA256},null,2));
-  await rename(stage, runtime);
+  await writeFile(join(stage, 'upstream.json'), JSON.stringify({
+    sources:stamp,commit,payloadSHA256,...(windows ? {} : {layout:'packaged-tree'}),
+  },null,2));
+  if (current) {
+    // Only replace an older generated build input for the same pinned Linux release.
+    const previous = join(dirname(runtime), '.runtime-staging-' + randomUUID());
+    await rename(runtime,previous);
+    try { await rename(stage,runtime); }
+    catch (error) { await rename(previous,runtime); throw error; }
+    await rm(previous,{recursive:true,force:true});
+  } else {
+    await rename(stage, runtime);
+  }
   console.log('Prepared WeKan v13.37 and FerretDB v1.117.0 (' + platform + '-x64).');
 } finally {
   await rm(stage, { recursive: true, force: true });
