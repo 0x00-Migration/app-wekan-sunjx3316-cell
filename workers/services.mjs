@@ -113,7 +113,11 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     delete env.MONGO_OPLOG_URL;
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
     const boardArgs = ['--no-install'];
-    if (!windows) boardArgs.push('--preload', fileURLToPath(new URL('./sockjs-heartbeat.mjs', import.meta.url)));
+    if (!windows) {
+      // Bun 1.4.5 aborted during DFG-to-FTL compilation in the Dopame guest.
+      env.BUN_JSC_useFTLJIT = 'false';
+      boardArgs.push('--preload', fileURLToPath(new URL('./sockjs-heartbeat.mjs', import.meta.url)));
+    }
     boardArgs.push('index.mjs');
     launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), boardArgs, bundle, env);
     // The board server loads the installed bundle and checks the persisted schema on a cold boot.
