@@ -201,6 +201,24 @@ try {
   await page.goto('http://acde.local' + board + '&browser=1');
   await page.waitForLoadState('load');
   assert.equal(await control.count(), 0);
+  await page.evaluate(() => {
+    const panel = document.createElement('section');
+    panel.className = 'card-details';
+    panel.innerHTML = '<details open class="card-details-list-picker"><summary>Inbox</summary><button role="option">Done</button></details>';
+    panel.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.target.getAttribute('role') !== 'option') return;
+      event.preventDefault();
+      setTimeout(() => {
+        panel.innerHTML = '<details class="card-details-list-picker"><summary>Done</summary></details>';
+      }, 120);
+    });
+    document.body.append(panel);
+  });
+  await page.getByRole('option', { name: 'Done' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.card-details-list-picker:not([open]) summary:focus').waitFor({ timeout: 3500 });
+  await page.locator('.card-details-list-picker').evaluate(node => node.parentElement.remove());
+  console.log('PASS keyboard list move restores focus after the original picker is replaced');
   assert.equal(await addChecklist.evaluate(node => getComputedStyle(node).display), 'inline');
   await showCardPopup('cardLabelsPopup', '.js-add-labels');
   assert.equal(await popupPosition(), 'absolute');

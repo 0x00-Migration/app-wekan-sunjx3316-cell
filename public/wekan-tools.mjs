@@ -6,6 +6,7 @@ const chinese = () => (document.documentElement.lang || navigator.language).star
 const local = (en,zh) => chinese() ? zh : en;
 
 const compactList = '.mini-list.js-select-list';
+const listPicker = '.card-details-list-picker';
 const addListLinks = '.js-open-empty-add-list,.js-add-list-here';
 const cardIconControls = [
   'a.add-label.js-add-labels', 'a.js-due-date', 'a.js-add-attachment',
@@ -40,7 +41,7 @@ function nameElements(root) {
   if (!(root instanceof Element)) return;
   if (root.matches(controls)) nameControl(root);
   for (const link of root.querySelectorAll(controls)) nameControl(link);
-  const summary = '.card-details-list-picker summary';
+  const summary = listPicker + ' summary';
   const summaries = root.matches(summary) ? [root] : root.querySelectorAll(summary);
   for (const element of summaries) element.setAttribute('aria-label',local('Move card to another list','将卡片移到其他列表'));
   const downloads = root.matches('a.js-download') ? [root] : root.querySelectorAll('a.js-download');
@@ -106,6 +107,32 @@ function activateControl(event, selector, stopShortcut = false) {
 // A focused card action owns Space, which WeKan also uses to assign cards.
 document.addEventListener('keydown', event => activateControl(event, cardIconControls, true), true);
 document.addEventListener('keydown', event => activateControl(event, controls));
+
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.repeat || !['Enter', ' '].includes(event.key)) return;
+  const option = event.target instanceof Element && event.target.closest(listPicker + ' [role="option"]');
+  if (!option) return;
+  const originalSummary = option.closest(listPicker).querySelector('summary');
+  const destination = text(option);
+  if (!destination || destination === text(originalSummary)) return;
+  const route = location.href;
+  const deadline = performance.now() + 10000;
+  function restoreFocus() {
+    if (location.href !== route) return;
+    const picker = all(document, listPicker).at(-1);
+    const summary = picker?.querySelector('summary');
+    const focused = document.activeElement;
+    if (![document.body, option, originalSummary, summary].includes(focused)) return;
+    if (visible(summary) && text(summary) === destination) {
+      // Blaze can replace the picker before WeKan focuses the original summary.
+      picker.open = false;
+      summary.focus();
+    } else if (performance.now() < deadline) {
+      setTimeout(restoreFocus, 100);
+    }
+  }
+  setTimeout(restoreFocus, 100);
+}, true);
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const needsPNGType = file => /\.png$/i.test(file.name) && file.type !== 'image/png';
