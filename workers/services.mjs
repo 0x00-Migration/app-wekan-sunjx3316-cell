@@ -85,15 +85,16 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     child.on('error', err => failed(err.message));
     child.on('close', (code, signal) => { children.delete(child); failed('exited (' + (signal || code) + ')'); });
   }
-  async function wait(check, label) {
-    for (let attempt = 0; attempt < 360; attempt++) {
+  async function wait(check, label, timeoutMs) {
+    const deadline = performance.now() + timeoutMs;
+    do {
       ensureRunning();
       if (await check()) {
         ensureRunning();
         return;
       }
       await delay(250);
-    }
+    } while (performance.now() < deadline);
     throw new Error(label + ' timed out');
   }
   try {
@@ -103,7 +104,7 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
       '--sqlite-url=file:./sqlite/', '--listen-addr=' + (windows ? '127.0.0.1:' + db.port : '')];
     if (!windows) dbArgs.push('--listen-unix=' + db.path);
     launch('FerretDB', join(runtime, windows ? 'ferretdb.exe' : 'ferretdb'), dbArgs, data, process.env);
-    await wait(() => reachable(db), 'FerretDB');
+    await wait(() => reachable(db), 'FerretDB', 90000);
     await report('board');
     const mongo = windows ? '127.0.0.1:' + db.port : encodeURIComponent(db.path);
     const env = { ...process.env, NODE_ENV: 'production', ROOT_URL: origin, MONGO_URL: 'mongodb://' + mongo + '/wekan?directConnection=true',
@@ -112,7 +113,8 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     delete env.MONGO_OPLOG_URL;
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
     launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), ['--no-install','index.mjs'], bundle, env);
-    await wait(() => isReady(target), 'WeKan');
+    // The board server loads the installed bundle and checks the persisted schema on a cold boot.
+    await wait(() => isReady(target), 'WeKan', 240000);
     ensureRunning();
     return { bundle, target, stop, crashed };
   } catch (error) {
