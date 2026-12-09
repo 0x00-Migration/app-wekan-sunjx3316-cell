@@ -63,6 +63,10 @@ async function installDocument(html) {
 }
 async function openWeKan() {
   // A full navigation makes the desktop restart the private backend.
+  // Let WeKan restore the session on its account route before entering the protected board list.
+  if (checkpoint && location.pathname === '/' && !location.search && !location.hash) {
+    history.replaceState(null, '', '/sign-in');
+  }
   const response = await fetch(location.href, {
     cache: 'no-store', redirect: 'error',
     headers: { Accept: 'text/html', 'X-WeKan-Open': '1' }

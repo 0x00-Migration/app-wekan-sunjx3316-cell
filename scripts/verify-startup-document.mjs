@@ -11,6 +11,8 @@ const packages = [];
 const documents = Promise.withResolvers();
 const paths = [];
 const files = new Map([
+  ['/', ['text/html; charset=utf-8', '<!doctype html><html><head><title>Boards</title></head><body>Protected boards<script>window.__meteor_runtime_config__ = {};</script></body></html>']],
+  ['/sign-in', ['text/html; charset=utf-8', '<!doctype html><html><head><title>Sign in</title></head><body>Original WeKan sign-in<script>window.__meteor_runtime_config__ = {};</script></body></html>']],
   [board, ['text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Original board</title><link rel="stylesheet" href="/board.css"></head><body><main id="original-board">Original sign-in</main><script>window.__meteor_runtime_config__ = {app: "original"};</script><script src="/meteor-client.js"></script></body></html>']],
   ['/board.css', ['text/css', '#original-board { color: rgb(1, 2, 3); }']],
   ['/meteor-client.js', ['text/javascript', 'window.addEventListener("load", () => { document.getElementById("original-board").dataset.app = window.__meteor_runtime_config__.app; });']],
@@ -53,6 +55,7 @@ registerHooks({ resolve(specifier, context, next) {
 let backend;
 let origin;
 let navigations = 0;
+let nativeWindow = false;
 const server = createServer(async (req, res) => {
   try {
     // Model the official desktop replacing the backend on top-level navigation.
@@ -70,7 +73,10 @@ const server = createServer(async (req, res) => {
       method: req.method, headers: req.headers
     }));
     res.writeHead(reply.status, Object.fromEntries(reply.headers));
-    res.end(Buffer.from(await reply.arrayBuffer()));
+    const body = Buffer.from(await reply.arrayBuffer());
+    res.end(nativeWindow && req.headers['sec-fetch-mode'] === 'navigate'
+      ? body.toString().replace('<title>WeKan</title>', '<title>WeKan</title><meta name="wekan-checkpoint" content="test-native-window">')
+      : body);
   } catch (error) {
     res.writeHead(500);
     res.end(String(error));
@@ -104,6 +110,26 @@ try {
   assert.equal(await page.locator('#original-board').evaluate(el => getComputedStyle(el).color), 'rgb(1, 2, 3)');
   assert.equal(paths.filter(path => path === board).length, 1);
   console.log('PASS startup retry and the original Meteor scripts, window, stylesheet and widget link');
+
+  const nativePage = await browser.newPage({ locale: 'en-US' });
+  await nativePage.route('**/wekan-companion.mjs', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export async function receiveCompanionRequest() {} export function closeCompanions() {}'
+  }));
+  await nativePage.route('**/wekan-checkpoint.mjs', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export async function attach() {}'
+  }));
+  nativeWindow = true;
+  await nativePage.goto(origin);
+  await nativePage.getByText('Checking for an installed copy of WeKan…', { exact: true }).waitFor();
+  workers.at(-1).reply({ type: 'ready' });
+  await nativePage.locator('body').getByText(/Protected boards|Original WeKan sign-in/).waitFor({ timeout: 10000 });
+  assert.equal(new URL(nativePage.url()).pathname, '/sign-in');
+  assert.equal(paths.filter(path => path === '/sign-in').length, 1);
+  assert.ok(!paths.includes('/'), 'the protected board list must not bootstrap the native session');
+  assert.equal(navigations, 2, 'sign-in must stay in the existing native window');
+  console.log('PASS native root startup opens the original WeKan sign-in route without navigating the window');
 } finally {
   await browser.close();
   await Promise.all(packages.map(app => app.shutdown()));
