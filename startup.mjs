@@ -92,11 +92,20 @@ async function openWeKan() {
   await installDocument(await response.text());
   if (bootstrappingSignIn) finishRestoredSignIn();
 }
+let retriedNativeCrash = false;
 async function check() {
   try {
     const status = await (await fetch('/__wekan/status')).json();
     if (status.phase === 'ready') { await openWeKan(); return; }
     const failed = status.phase === 'failed';
+    if (failed && checkpoint && !retriedNativeCrash &&
+        ['WeKan exited (SIGSEGV)', 'WeKan exited (SIGABRT)'].includes(status.message)) {
+      retriedNativeCrash = true;
+      show(labels.reconnect, labels.offline);
+      await fetch('/__wekan/retry', { method: 'POST', headers: { 'X-WeKan-Retry': '1' } });
+      setTimeout(check, 800);
+      return;
+    }
     show(failed ? labels.failed + status.message : (labels[status.progress] || labels.install),
       !failed && status.progress === 'extract' ? labels.unpackTime : labels.offline);
     retry.hidden = !failed;

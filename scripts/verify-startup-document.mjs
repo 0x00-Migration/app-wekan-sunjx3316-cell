@@ -139,6 +139,14 @@ try {
   nativeWindow = true;
   await nativePage.goto(origin);
   await nativePage.getByText('Checking for an installed copy of WeKan…', { exact: true }).waitFor();
+  const firstNativeWorker = workers.at(-1);
+  const retryResponse = nativePage.waitForResponse(
+    response => new URL(response.url()).pathname === '/__wekan/retry',
+    { timeout: 8000 }
+  );
+  firstNativeWorker.reply({ type: 'failure', message: 'WeKan exited (SIGSEGV)' });
+  assert.ok((await retryResponse).ok(), 'the native startup retries a crashed board process');
+  assert.notEqual(workers.at(-1), firstNativeWorker);
   workers.at(-1).reply({ type: 'ready' });
   await nativePage.locator('body').getByText(/Protected boards|Original WeKan sign-in/).waitFor({ timeout: 10000 });
   assert.equal(new URL(nativePage.url()).pathname, '/sign-in');

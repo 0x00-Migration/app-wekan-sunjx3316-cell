@@ -114,8 +114,8 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
     const boardArgs = ['--no-install'];
     if (!windows) {
-      // Bun 1.4.5 aborted during DFG-to-FTL compilation in the Dopame guest.
-      env.BUN_JSC_useFTLJIT = 'false';
+      // Bun 1.4.5 also crashed during a cold boot with only FTL disabled.
+      env.BUN_JSC_useJIT = 'false';
       boardArgs.push('--preload', fileURLToPath(new URL('./sockjs-heartbeat.mjs', import.meta.url)));
     }
     boardArgs.push('index.mjs');
