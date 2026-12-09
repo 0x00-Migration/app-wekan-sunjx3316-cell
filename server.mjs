@@ -6,12 +6,12 @@ import { staticCompanionAssets } from './workers/companion-static.mjs';
 
 const { info, spawnWorker, onShutdown, legacy } = await backendHost(import.meta.url);
 let checkpoint;
+let persistent = false;
 let companion, companionAssets;
 if (legacy && info.os === 'linux') {
   const { createCheckpoint, volatileData } = await import('./workers/checkpoint.mjs');
-  checkpoint = createCheckpoint(info.dataDir,{
-    stop:stopForSave, resume:resumeAfterSave, persistent:!(await volatileData(info.dataDir)),
-  });
+  persistent = !(await volatileData(info.dataDir));
+  checkpoint = createCheckpoint(info.dataDir,{stop:stopForSave, resume:resumeAfterSave, persistent});
   await checkpoint.initialize();
 }
 
@@ -332,10 +332,12 @@ const application = {
       if (control) return control;
       return await companionAssets(request,url) || companion.accept(request,url);
     }
-    if (checkpoint) {
+    const id = request.headers.get('acde-window');
+    // A standalone browser has no native window to coordinate checkpoint restore.
+    const nativeCheckpoint = checkpoint && (!persistent || id);
+    if (nativeCheckpoint) {
       const control = checkpoint.handle(request,url);
       if (control) return control;
-      const id = request.headers.get('acde-window');
       if (id && request.method === 'GET' && !request.headers.has('X-WeKan-Open') &&
           (url.pathname === '/' || request.headers.get('accept')?.includes('text/html'))) {
         const token = checkpoint.register(id);
@@ -385,7 +387,7 @@ const application = {
       // This URL is a package-local module in Dopame and is served by the worker in browser previews.
       const tools = '/wekan-tools.mjs';
       let peer = '';
-      if (checkpoint) {
+      if (nativeCheckpoint) {
         peer = request.headers.has('X-WeKan-Companion-Document')
           ? '<meta name="wekan-companion-page" content="1">' : '<meta name="wekan-native-peer" content="1">';
       }
