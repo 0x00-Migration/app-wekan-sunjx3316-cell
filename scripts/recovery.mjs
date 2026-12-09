@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile, readdir, readlink } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,4 +40,14 @@ export async function recover(app) {
   assert.ok(retries.every(response=>response.ok));
   await awaitPhase('ready');
   assert.equal((await (await fetch(origin+'/sockjs/info')).json()).websocket,false);
+  const session = randomUUID().replaceAll('-', '');
+  const xhr = origin + '/sockjs/000/' + session + '/xhr';
+  const poll = async () => {
+    const response = await fetch(xhr, { method: 'POST', signal: AbortSignal.timeout(9000) });
+    assert.equal(response.status, 200);
+    return (await response.text()).trim();
+  };
+  assert.equal(await poll(), 'o');
+  assert.equal(await poll(), 'h', 'an idle SockJS request must finish before the native connector times out');
+  console.log('PASS idle SockJS connection receives a heartbeat within the native HTTP budget.');
 }

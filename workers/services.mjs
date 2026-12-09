@@ -112,7 +112,10 @@ export async function startServices(dataDir, origin, signal, report = () => {}) 
       BIND_IP: '127.0.0.1', PORT: windows ? String(app.port) : '0' };
     delete env.MONGO_OPLOG_URL;
     if (!windows) { env.UNIX_SOCKET_PATH = app.path; env.UNIX_SOCKET_PERMISSIONS = '600'; }
-    launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), ['--no-install','index.mjs'], bundle, env);
+    const boardArgs = ['--no-install'];
+    if (!windows) boardArgs.push('--preload', fileURLToPath(new URL('./sockjs-heartbeat.mjs', import.meta.url)));
+    boardArgs.push('index.mjs');
+    launch('WeKan', join(runtime, windows ? 'bun.exe' : 'bun'), boardArgs, bundle, env);
     // The board server loads the installed bundle and checks the persisted schema on a cold boot.
     await wait(() => isReady(target), 'WeKan', 240000);
     ensureRunning();

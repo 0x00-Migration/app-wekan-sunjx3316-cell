@@ -64,6 +64,7 @@
       "workers/bridge.mjs",
       "workers/protocol.mjs",
       "workers/services.mjs",
+      "workers/sockjs-heartbeat.mjs",
       "workers/install.mjs",
       "workers/release",
       "public/wekan-tools.mjs",
