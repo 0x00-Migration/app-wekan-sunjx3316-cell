@@ -318,8 +318,13 @@ const application = {
     const url = new URL(request.url);
     if (url.pathname === '/__wekan/companion/setup') {
       const token = request.headers.get('X-WeKan-Companion');
-      if (companion || phase !== 'idle' || !checkpoint?.canOpenCompanion(request) || !/^[0-9a-f]{64}$/.test(token ?? ''))
+      if (companion || !checkpoint?.canOpenCompanion(request) || !/^[0-9a-f]{64}$/.test(token ?? ''))
         return new Response(null,{status:403});
+      if (phase === 'ready') {
+        // Some native hosts already share this backend across their windows.
+        return new Response(null,{status:204,headers:{'X-WeKan-Shared-Backend':'1'}});
+      }
+      if (phase !== 'idle') return new Response(null,{status:409});
       companion = createCompanionRelay({
         windowId:request.headers.get('acde-window'),token,limits:{pollMs:1800},
       });

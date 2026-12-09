@@ -256,6 +256,7 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     headers: { 'X-WeKan-Checkpoint': bootstrapKey, 'X-WeKan-Companion': token },
   });
   if (!registration.ok) throw new Error('Could not connect the WeKan board window (' + registration.status + ')');
+  const sharedBackend = registration.headers.get('X-WeKan-Shared-Backend') === '1';
 
   let mailbox, closed = false, leaving = false;
   const activeCalls = new Map();
@@ -359,7 +360,7 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
     void leave();
     return false;
   });
-  void (async () => {
+  async function relayRequests() {
     let consecutiveErrors = 0;
     while (!closed) {
       try {
@@ -380,12 +381,18 @@ export async function showCompanion(request, bootstrapKey, installDocument) {
         await wait(250 * consecutiveErrors);
       }
     }
-  })();
+  }
+  if (!sharedBackend) void relayRequests();
   try {
     await mailbox.send({ kind: 'connected', peerNonce: processNonce });
     history.replaceState(null, '', invite.path);
+    const headers = { Accept: 'text/html' };
+    if (sharedBackend) {
+      headers['X-WeKan-Open'] = '1';
+      headers['X-WeKan-Companion-Document'] = '1';
+    }
     const response = await fetch(invite.path, {
-      cache: 'no-store', redirect: 'error', headers: { Accept: 'text/html' },
+      cache: 'no-store', redirect: 'error', headers,
     });
     if (!response.ok || response.headers.get('X-WeKan-Document') !== '1')
       throw new Error('WeKan board document unavailable');
