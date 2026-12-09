@@ -107,6 +107,45 @@ function activateControl(event, selector, stopShortcut = false) {
 document.addEventListener('keydown', event => activateControl(event, cardIconControls, true), true);
 document.addEventListener('keydown', event => activateControl(event, controls));
 
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+const needsPNGType = file => /\.png$/i.test(file.name) && file.type !== 'image/png';
+const replayedSelections = new WeakSet();
+
+async function deliverAttachmentSelection(input, selection, files) {
+  const typed = await Promise.all(files.map(async file => {
+    if (!needsPNGType(file)) return file;
+    const header = new Uint8Array(await file.slice(0, pngSignature.length).arrayBuffer());
+    if (!pngSignature.every((byte, index) => header[index] === byte)) return file;
+    return new File([file], file.name, {type:'image/png', lastModified:file.lastModified});
+  })).catch(() => files);
+  if (!input.isConnected || input.files !== selection) return;
+  if (typed.some((file, index) => file !== files[index])) {
+    try {
+      const transfer = new DataTransfer();
+      for (const file of typed) transfer.items.add(file);
+      input.files = transfer.files;
+    } catch {
+      // A host without a writable FileList can still use WeKan's default upload.
+    }
+  }
+  const change = new Event('change', {bubbles:true});
+  replayedSelections.add(change);
+  input.dispatchEvent(change);
+}
+
+document.addEventListener('change', event => {
+  const input = event.target;
+  if (replayedSelections.has(event) || !(input instanceof HTMLInputElement) ||
+      !input.matches('input.js-attach-file[type=file]')) return;
+  const selection = input.files;
+  const files = Array.from(selection);
+  if (!files.some(needsPNGType)) return;
+  // Native choosers may hand over a PNG as generic binary. Give the original
+  // attachment handler the verified PNG type before it creates upload metadata.
+  event.stopImmediatePropagation();
+  void deliverAttachmentSelection(input, selection, files);
+}, true);
+
 const openBoardRequest = 'open-board';
 const isBoardURL = url => url.origin === 'http://acde.local' && /^\/b\/[^/]+\/[^/]+(?:\/|$)/.test(url.pathname);
 

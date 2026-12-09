@@ -76,7 +76,7 @@ export async function details(page, state, run) {
   await comment.locator('button.js-add-comment').click();
   await card.locator('.comment-text').filter({hasText:'Reviewed '+run}).first().waitFor({timeout:30000});
   await card.locator('.js-add-attachment:visible').first().click();
-  await page.locator('.js-attach-file').setInputFiles({name:'proof-'+run+'.png',mimeType:'image/png',buffer:png});
+  await page.locator('.js-attach-file').setInputFiles({name:'proof-'+run+'.png',mimeType:'application/octet-stream',buffer:png});
   state.attachmentSHA256 = await ensureDownload(page, run);
   state.cardDetails = true;
   await page.goto(state.boardURL);

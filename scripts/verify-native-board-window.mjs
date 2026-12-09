@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright-core');
 const moduleSource = await readFile(new URL('../public/wekan-tools.mjs', import.meta.url), 'utf8');
+const png = await readFile(new URL('./fixtures/board-proof.png', import.meta.url));
 const files = new Map([
   ['/native-tools.mjs', moduleSource.replace("'acde:open'", "'/native-open.mjs'").replace("'acde:window'", "'/native-window.mjs'")],
   ['/browser-tools.mjs', moduleSource],
@@ -96,6 +97,28 @@ try {
     assert.equal(await popup.evaluate(node => node.contains(document.elementFromPoint(640, 40))), true);
   };
   await page.goto('http://acde.local' + board + '#checklist');
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.className = 'js-attach-file';
+    input.multiple = true;
+    document.querySelector('.card-details').appendChild(input);
+    window.attachmentChanges = [];
+    input.addEventListener('change', () => {
+      window.attachmentChanges.push(Array.from(input.files, file => ({
+        name: file.name, type: file.type, size: file.size,
+      })));
+    });
+  });
+  await page.locator('input.js-attach-file').setInputFiles([
+    {name: 'review.png', mimeType: 'application/octet-stream', buffer: png},
+    {name: 'notes.png', mimeType: 'application/octet-stream', buffer: Buffer.from('plain text')},
+  ]);
+  await page.waitForFunction(() => window.attachmentChanges.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.attachmentChanges), [[
+    {name: 'review.png', type: 'image/png', size: png.length},
+    {name: 'notes.png', type: 'application/octet-stream', size: 10},
+  ]]);
   await control.waitFor({ timeout: 4000 });
   for (const [, name] of cardControls) {
     const anchor = page.getByRole('button', { name, exact: true });
