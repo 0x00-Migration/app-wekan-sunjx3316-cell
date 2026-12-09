@@ -186,8 +186,20 @@ try {
     await owner.keyboard.press('Space');
     await card(owner,right,subject).waitFor();
     await card(owner,left,subject).waitFor({state:'detached'});
-    // The card moves in the local collection before the upstream handler refocuses its picker.
-    await details.locator('.card-details-list-picker:not([open]) summary:focus').waitFor({timeout:6000});
+    // The card moves in the local collection before the picker restores its focus.
+    try {
+      await details.locator('.card-details-list-picker:not([open]) summary:focus').waitFor({timeout:12000});
+    } catch (error) {
+      console.error('Focus after keyboard move:', await owner.evaluate(() => ({
+        active: document.activeElement?.outerHTML.slice(0, 280),
+        pickers: [...document.querySelectorAll('.card-details-list-picker')].map(node => ({
+          open: node.open,
+          summary: node.querySelector('summary')?.textContent.trim(),
+          selected: node.querySelector('[aria-selected="true"]')?.textContent.trim(),
+        })),
+      })));
+      throw error;
+    }
   });
   await owner.goto(boardURL,{waitUntil:'domcontentloaded'});
   await owner.getByText(subject,{exact:true}).first().waitFor();

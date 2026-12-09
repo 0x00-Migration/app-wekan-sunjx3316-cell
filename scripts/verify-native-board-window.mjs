@@ -204,12 +204,12 @@ try {
   await page.evaluate(() => {
     const panel = document.createElement('section');
     panel.className = 'card-details';
-    panel.innerHTML = '<details open class="card-details-list-picker"><summary>Inbox</summary><button role="option">Done</button></details>';
+    panel.innerHTML = '<details open class="card-details-list-picker"><summary>Inbox</summary><button role="option" data-list-id="done" aria-selected="false">Done</button></details>';
     panel.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.target.getAttribute('role') !== 'option') return;
       event.preventDefault();
       setTimeout(() => {
-        panel.innerHTML = '<details class="card-details-list-picker"><summary>Done</summary></details>';
+        panel.innerHTML = '<details class="card-details-list-picker"><summary>Done</summary><button role="option" data-list-id="done" aria-selected="true">Done</button></details>';
       }, 120);
     });
     document.body.append(panel);

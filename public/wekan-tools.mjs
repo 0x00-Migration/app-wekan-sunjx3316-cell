@@ -113,23 +113,30 @@ document.addEventListener('keydown', event => {
   const option = event.target instanceof Element && event.target.closest(listPicker + ' [role="option"]');
   if (!option) return;
   const originalSummary = option.closest(listPicker).querySelector('summary');
+  const destinationId = option.dataset.listId;
   const destination = text(option);
   if (!destination || destination === text(originalSummary)) return;
-  const route = location.href;
-  const deadline = performance.now() + 10000;
+  const route = location.pathname;
+  let deadline = performance.now() + 10000;
+  let restored = false;
   function restoreFocus() {
-    if (location.href !== route) return;
+    if (location.pathname !== route) return;
     const picker = all(document, listPicker).at(-1);
     const summary = picker?.querySelector('summary');
     const focused = document.activeElement;
-    if (![document.body, option, originalSummary, summary].includes(focused)) return;
-    if (visible(summary) && text(summary) === destination) {
+    const selected = picker?.querySelector('[role="option"][aria-selected="true"]');
+    if (![document.body, document.documentElement, option, originalSummary, summary, selected].includes(focused)) return;
+    const reachedDestination = destinationId ? selected?.dataset.listId === destinationId : text(summary) === destination;
+    if (visible(summary) && reachedDestination) {
       // Blaze can replace the picker before WeKan focuses the original summary.
       picker.open = false;
-      summary.focus();
-    } else if (performance.now() < deadline) {
-      setTimeout(restoreFocus, 100);
+      if (focused !== summary) summary.focus();
+      if (!restored) {
+        restored = true;
+        deadline = performance.now() + 1000;
+      }
     }
+    if (performance.now() < deadline) setTimeout(restoreFocus, 100);
   }
   setTimeout(restoreFocus, 100);
 }, true);
