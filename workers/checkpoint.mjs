@@ -98,7 +98,7 @@ export async function volatileData(path) {
 
 // All control transitions run in order. Only the native window that received a
 // document token can transfer bytes, and only while it owns a save or restore.
-export function createCheckpoint(data, {stop, resume}) {
+export function createCheckpoint(data, {stop, resume, persistent = false}) {
   const issued = new Map();
   let stage = 'initial', owner, folder, files, working = data, queue = Promise.resolve();
   let index = 0, position = 0;
@@ -116,6 +116,11 @@ export function createCheckpoint(data, {stop, resume}) {
   const roster = join(data,'wekan-windows-v1.json');
   const tokenHash = token => createHash('sha256').update(token).digest('hex');
   function setWindow(id, hash, state) {
+    if (persistent) {
+      // Each native backend issues its own tokens, even with a shared data directory.
+      issued.set(id,{hash,state});
+      return;
+    }
     const proposed = new Map(issued);
     proposed.set(id,{hash,state});
     const tmp = roster + '.' + randomBytes(8).toString('hex');
@@ -161,6 +166,14 @@ export function createCheckpoint(data, {stop, resume}) {
     return path;
   }
   async function initialize() {
+    if (persistent) {
+      const live = await liveWorkspace();
+      if (live) {
+        working = live;
+        stage = 'running';
+      }
+      return;
+    }
     const base = await readFile(baseFile,'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (base !== undefined) baseVersion = JSON.parse(base);
     dirty = !!(await lstat(dirtyFile).catch(error => { if (error.code !== 'ENOENT') throw error; }));
@@ -233,10 +246,10 @@ export function createCheckpoint(data, {stop, resume}) {
         owner = id;
         try {
           await stop();
-          if ((baseVersion && !dirty) || (fresh && !baseVersion && await isFreshDatabase(working))) {
+          if (persistent || (baseVersion && !dirty) || (fresh && !baseVersion && await isFreshDatabase(working))) {
             setWindow(id,window.hash,'closed');
             stage = 'closed'; owner = undefined; files = undefined;
-            console.info('WeKan closed an unmodified workspace without replacing its private checkpoint');
+            if (!persistent) console.info('WeKan closed an unmodified workspace without replacing its private checkpoint');
             return response({action:'close'});
           }
           files = await filesAt(working);
@@ -328,6 +341,7 @@ export function createCheckpoint(data, {stop, resume}) {
     return new Response('',{status:409});
   }
   return {
+    tracksWrites: !persistent,
     initialize, register, running, noteWrite, get dataDir() { return working; },
     canOpenCompanion(req) { return requestWindow(req)?.state === 'issued'; },
     handle(req,url) {

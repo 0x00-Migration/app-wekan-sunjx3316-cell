@@ -11,7 +11,7 @@
     1280,
     800
   ],
-  "heapMb": 512,
+  "heapMb": 1024,
   "capabilities": { "open": ["wekan"], "fs": true },
   "optional": [],
   "services": [],

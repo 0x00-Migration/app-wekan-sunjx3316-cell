@@ -79,9 +79,9 @@ globalThis.fetch = (path,init) => {
   const req = new Request('http://acde.local'+path,{...init,headers});
   return (routes.get(token) || manager).handle(req,new URL(req.url));
 };
-async function instance(data) {
+async function instance(data, persistent = false) {
   await mkdir(data,{recursive:true});
-  manager = createCheckpoint(data,{async stop() { stopCount++; },resume() {}});
+  manager = createCheckpoint(data,{persistent,async stop() { stopCount++; },resume() {}});
   await manager.initialize();
 }
 async function appWindow(id, isolated=false) {
@@ -224,6 +224,37 @@ try {
   const branch = new DatabaseSync(join(manager.dataDir,'sqlite','wekan.sqlite'),{readOnly:true});
   assert.deepEqual(branch.prepare('SELECT title FROM boards_7c666488 ORDER BY title').all().map(r=>r.title),['Independent edit','Retained board']);
   branch.close();
+  // On a persistent host, a previous image's archive is imported once. Later
+  // edits live on disk, and a new backend can authorize its companion window.
+  const persistent = join(root,'persistent-host');
+  const migrationSource = await readFile(privateFile);
+  await instance(persistent,true);
+  const persistedWindow = await appWindow(50);
+  const persistentDBPath = join(manager.dataDir,'sqlite','wekan.sqlite');
+  const persistentDB = new DatabaseSync(persistentDBPath);
+  persistentDB.prepare('INSERT INTO boards_7c666488 VALUES(?)').run('Persistent edit');
+  persistentDB.close();
+  manager.noteWrite();
+  const persistentOwner = manager;
+  await instance(persistent,true);
+  const companionToken = manager.register('50');
+  assert.match(companionToken,/^[a-f0-9]{64}$/);
+  const link = new Request('http://acde.local/__wekan/companion/setup',{
+    method:'POST',headers:{'acde-window':'50','X-WeKan-Checkpoint':companionToken},
+  });
+  assert.equal(manager.canOpenCompanion(link),true);
+  assert.equal(manager.canOpenCompanion(new Request(link,{headers:{'acde-window':'51','X-WeKan-Checkpoint':companionToken}})),false);
+  manager = persistentOwner;
+  assert.equal(persistedWindow.before(),false);
+  await until(()=>persistedWindow.closed);
+  assert.deepEqual(await readFile(privateFile),migrationSource);
+  await instance(persistent,true);
+  await appWindow(51);
+  assert.equal(join(manager.dataDir,'sqlite','wekan.sqlite'),persistentDBPath);
+  const persistentRetained=new DatabaseSync(persistentDBPath,{readOnly:true});
+  assert.equal(persistentRetained.prepare("SELECT count(*) AS n FROM boards_7c666488 WHERE title='Persistent edit'").get().n,1);
+  persistentRetained.close();
+  console.log('Persistent data survives reopening, companion tokens stay scoped to their backend, and the imported archive is preserved.');
   console.log('Independent fresh and populated hosts close in either order; a competing edited database survives in a separately restorable archive.');
   console.log('Restored live window credentials, simultaneous close, real SQLite and multi-chunk attachment restore, failed commit retry, and corrupt-checkpoint rejection passed.');
 } finally { await rm(root,{recursive:true,force:true,maxRetries:3}); }

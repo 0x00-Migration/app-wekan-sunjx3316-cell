@@ -9,10 +9,10 @@ let checkpoint;
 let companion, companionAssets;
 if (legacy && info.os === 'linux') {
   const { createCheckpoint, volatileData } = await import('./workers/checkpoint.mjs');
-  if (await volatileData(info.dataDir)) {
-    checkpoint = createCheckpoint(info.dataDir,{stop:stopForSave,resume:resumeAfterSave});
-    await checkpoint.initialize();
-  }
+  checkpoint = createCheckpoint(info.dataDir,{
+    stop:stopForSave, resume:resumeAfterSave, persistent:!(await volatileData(info.dataDir)),
+  });
+  await checkpoint.initialize();
 }
 
 const pending = new Map();
@@ -197,7 +197,8 @@ async function forward(request, url) {
     !/\/sockjs\/[^/]+\/[^/]+\/(xhr|xhr_streaming|jsonp)$/.test(url.pathname);
   // Idle SockJS connects/subscriptions never edit a restored board. Unknown
   // messages and large batches count as writes so their data is preserved.
-  let ddp = checkpoint && item.mutating && url.pathname.endsWith('/xhr_send') ? [] : null;
+  const tracksWrites = checkpoint?.tracksWrites && item.mutating;
+  let ddp = tracksWrites && url.pathname.endsWith('/xhr_send') ? [] : null;
   let inspectionBytes = 0;
   let reader, uploadDone = !request.body;
   const isActive = () => pending.has(id) && token === generation;
@@ -223,7 +224,7 @@ async function forward(request, url) {
   }
   request.signal?.addEventListener('abort', abort, { once: true });
   (async () => {
-    if (checkpoint && item.mutating && !ddp) checkpoint.noteWrite();
+    if (tracksWrites && !ddp) checkpoint.noteWrite();
     const headers = new Headers(request.headers);
     headers.delete('acde-window');
     headers.delete('acde-document');
