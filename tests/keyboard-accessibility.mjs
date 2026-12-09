@@ -94,6 +94,12 @@ async function addList(page, name) {
   await form.locator('textarea').fill(name);
   await form.locator('[type=submit]').click();
   await page.locator('.list-header-name').filter({hasText:name}).waitFor();
+  // WeKan keeps its list composer open for entering successive lists.
+  // Dismiss that active editor before tabbing to a different control.
+  if (await form.isVisible()) {
+    await form.locator('textarea').press('Escape');
+    await form.waitFor({state:'hidden'});
+  }
 }
 async function addCard(page, column, title, key) {
   const root=list(page,column);
