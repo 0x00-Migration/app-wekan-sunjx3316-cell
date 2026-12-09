@@ -61,11 +61,28 @@ async function installDocument(html) {
   await Promise.all(styles);
   window.dispatchEvent(new Event('load'));
 }
+function finishRestoredSignIn() {
+  const deadline = Date.now() + 180000;
+  function checkSession() {
+    if (location.pathname !== '/sign-in' || location.search || location.hash) return;
+    const meteor = window.Meteor;
+    const router = window.Package?.['ostrio:flow-router-extra']?.FlowRouter;
+    // A saved session may finish before the original login callback sees the sign-in route.
+    if (router?.getRouteName() === 'atSignIn' && meteor?.status?.()?.connected &&
+        !meteor.loggingIn() && meteor.userId()) {
+      router.go('/');
+    } else if (Date.now() < deadline) {
+      setTimeout(checkSession, 500);
+    }
+  }
+  checkSession();
+}
 async function openWeKan() {
   // A full navigation makes the desktop restart the private backend.
   // Let WeKan restore the session on its account route before entering the protected board list.
   if (checkpoint && location.pathname === '/' && !location.search && !location.hash) {
     history.replaceState(null, '', '/sign-in');
+    bootstrappingSignIn = true;
   }
   const response = await fetch(location.href, {
     cache: 'no-store', redirect: 'error',
@@ -73,6 +90,7 @@ async function openWeKan() {
   });
   if (!response.ok || response.headers.get('X-WeKan-Document') !== '1') throw new Error('WeKan document unavailable');
   await installDocument(await response.text());
+  if (bootstrappingSignIn) finishRestoredSignIn();
 }
 async function check() {
   try {
@@ -94,6 +112,7 @@ async function check() {
 }
 const checkpoint = document.querySelector('meta[name=wekan-checkpoint]');
 let restored = !checkpoint;
+let bootstrappingSignIn = false;
 let companionRequest;
 async function boot() {
   if (!restored) {

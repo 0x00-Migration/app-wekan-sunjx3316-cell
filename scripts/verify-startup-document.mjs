@@ -12,7 +12,23 @@ const documents = Promise.withResolvers();
 const paths = [];
 const files = new Map([
   ['/', ['text/html; charset=utf-8', '<!doctype html><html><head><title>Boards</title></head><body>Protected boards<script>window.__meteor_runtime_config__ = {};</script></body></html>']],
-  ['/sign-in', ['text/html; charset=utf-8', '<!doctype html><html><head><title>Sign in</title></head><body>Original WeKan sign-in<script>window.__meteor_runtime_config__ = {};</script></body></html>']],
+  ['/sign-in', ['text/html; charset=utf-8', `<!doctype html><html><head><title>Sign in</title></head>
+    <body><main>Original WeKan sign-in</main><script>
+      window.__meteor_runtime_config__ = {};
+      window.testSession = { user: null, ready: false };
+      window.Meteor = {
+        userId: () => window.testSession.user,
+        loggingIn: () => !window.testSession.ready,
+        status: () => ({ connected: window.testSession.ready })
+      };
+      window.Package = { 'ostrio:flow-router-extra': { FlowRouter: {
+        getRouteName: () => 'atSignIn',
+        go(path) {
+          history.pushState(null, '', path);
+          document.querySelector('main').textContent = 'Original WeKan board list';
+        }
+      }} };
+    </script></body></html>`]],
   [board, ['text/html; charset=utf-8', '<!doctype html><html lang="en"><head><title>Original board</title><link rel="stylesheet" href="/board.css"></head><body><main id="original-board">Original sign-in</main><script>window.__meteor_runtime_config__ = {app: "original"};</script><script src="/meteor-client.js"></script></body></html>']],
   ['/board.css', ['text/css', '#original-board { color: rgb(1, 2, 3); }']],
   ['/meteor-client.js', ['text/javascript', 'window.addEventListener("load", () => { document.getElementById("original-board").dataset.app = window.__meteor_runtime_config__.app; });']],
@@ -130,6 +146,17 @@ try {
   assert.ok(!paths.includes('/'), 'the protected board list must not bootstrap the native session');
   assert.equal(navigations, 2, 'sign-in must stay in the existing native window');
   console.log('PASS native root startup opens the original WeKan sign-in route without navigating the window');
+
+  await nativePage.evaluate(() => {
+    testSession.user = 'restored-user';
+    document.querySelector('main').textContent = 'Change Language';
+  });
+  await nativePage.getByText('Change Language', { exact: true }).waitFor();
+  await nativePage.evaluate(() => { testSession.ready = true; });
+  await nativePage.getByText('Original WeKan board list', { exact: true }).waitFor({ timeout: 4000 });
+  assert.equal(new URL(nativePage.url()).pathname, '/');
+  assert.equal(navigations, 2, 'a restored login enters the boards in the current window');
+  console.log('PASS late native account restoration leaves the sign-in route once the session is ready');
 } finally {
   await browser.close();
   await Promise.all(packages.map(app => app.shutdown()));
