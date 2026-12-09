@@ -186,9 +186,11 @@ try {
     await owner.keyboard.press('Space');
     await card(owner,right,subject).waitFor();
     await card(owner,left,subject).waitFor({state:'detached'});
-    // The card moves in the local collection before the picker restores its focus.
+    // Leave focus on the picker, or on the actual moved card if WeKan closed its details.
     try {
-      await details.locator('.card-details-list-picker:not([open]) summary:focus').waitFor({timeout:12000});
+      const focusedPicker=details.locator('.card-details-list-picker:not([open]) summary:focus');
+      const focusedCard=card(owner,right,subject).and(owner.locator(':focus'));
+      await focusedPicker.or(focusedCard).waitFor({timeout:12000});
     } catch (error) {
       console.error('Focus after keyboard move:', await owner.evaluate(() => ({
         active: document.activeElement?.outerHTML.slice(0, 280),

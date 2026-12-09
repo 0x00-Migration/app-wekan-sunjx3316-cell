@@ -219,6 +219,30 @@ try {
   await page.locator('.card-details-list-picker:not([open]) summary:focus').waitFor({ timeout: 3500 });
   await page.locator('.card-details-list-picker').evaluate(node => node.parentElement.remove());
   console.log('PASS keyboard list move restores focus after the original picker is replaced');
+  await page.evaluate(() => {
+    history.pushState(null, '', '/b/example/retained-board/card-42');
+    const panel = document.createElement('section');
+    panel.className = 'card-details';
+    panel.innerHTML = '<details open class="card-details-list-picker"><summary>Inbox</summary><button role="option" data-list-id="done">Done</button></details>';
+    panel.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.target.getAttribute('role') !== 'option') return;
+      event.preventDefault();
+      setTimeout(() => {
+        const list = document.createElement('div');
+        list.id = 'js-list-done';
+        list.innerHTML = '<div class="js-minicard" tabindex="0" data-card-id="card-42">Moved card</div>';
+        document.body.append(list);
+        panel.remove();
+        history.replaceState(null, '', '/b/example/retained-board');
+      }, 120);
+    });
+    document.body.append(panel);
+  });
+  await page.getByRole('option', { name: 'Done' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#js-list-done .js-minicard:focus').waitFor({ timeout: 3500 });
+  await page.locator('#js-list-done').evaluate(node => node.remove());
+  console.log('PASS keyboard list move focuses the same card when the details close');
   assert.equal(await addChecklist.evaluate(node => getComputedStyle(node).display), 'inline');
   await showCardPopup('cardLabelsPopup', '.js-add-labels');
   assert.equal(await popupPosition(), 'absolute');

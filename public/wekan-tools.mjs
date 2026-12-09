@@ -117,20 +117,27 @@ document.addEventListener('keydown', event => {
   const destination = text(option);
   if (!destination || destination === text(originalSummary)) return;
   const route = location.pathname;
+  const segments = route.split('/');
+  const boardRoute = segments.slice(0, 4).join('/');
+  const cardId = globalThis.Package?.blaze?.Blaze?.getData(option.closest('.card-details'))?._id || segments[4];
   let deadline = performance.now() + 10000;
   let restored = false;
   function restoreFocus() {
-    if (location.pathname !== route) return;
+    if (location.pathname !== route && location.pathname !== boardRoute) return;
     const picker = all(document, listPicker).at(-1);
     const summary = picker?.querySelector('summary');
     const focused = document.activeElement;
     const selected = picker?.querySelector('[role="option"][aria-selected="true"]');
-    if (![document.body, document.documentElement, option, originalSummary, summary, selected].includes(focused)) return;
+    const movedCard = cardId && destinationId && document.getElementById('js-list-' + destinationId)
+      ?.querySelector('.js-minicard[data-card-id="' + CSS.escape(cardId) + '"]');
+    if (![document.body, document.documentElement, option, originalSummary, summary, selected, movedCard].includes(focused)) return;
     const reachedDestination = destinationId ? selected?.dataset.listId === destinationId : text(summary) === destination;
-    if (visible(summary) && reachedDestination) {
+    const focusTarget = visible(summary) && reachedDestination ? summary : !picker && visible(movedCard) ? movedCard : null;
+    if (focusTarget) {
       // Blaze can replace the picker before WeKan focuses the original summary.
-      picker.open = false;
-      if (focused !== summary) summary.focus();
+      // If WeKan closes the details, focus the same card in its new list.
+      if (focusTarget === summary) picker.open = false;
+      if (focused !== focusTarget) focusTarget.focus();
       if (!restored) {
         restored = true;
         deadline = performance.now() + 1000;
